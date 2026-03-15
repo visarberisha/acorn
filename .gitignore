@@ -124,3 +124,6 @@ APIKeys.swift
 .env.local
 
 releases/
+asr-worker/target/
+asr-worker/models/realtime_eou_120m-v1-onnx/*
+!asr-worker/models/realtime_eou_120m-v1-onnx/README.md

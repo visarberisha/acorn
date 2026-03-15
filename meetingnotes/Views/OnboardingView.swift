@@ -28,14 +28,14 @@ struct OnboardingView: View {
                             VStack(spacing: 12) {
                                 PermissionRow(
                                     title: "Microphone Access",
-                                    description: "Required to transcribe what you say in meetings",
+                                    description: "Required to transcribe what you say in meetings locally on your Mac",
                                     isGranted: micPermissionGranted,
                                     action: requestMicrophonePermission
                                 )
                                 
                                 PermissionRow(
                                     title: "System Audio Recording",
-                                    description: "Required to transcribe what others say in meetings",
+                                    description: "Required to transcribe what others say in meetings locally on your Mac",
                                     isGranted: systemAudioPermissionGranted,
                                     action: requestSystemAudioPermission
                                 )
@@ -46,11 +46,11 @@ struct OnboardingView: View {
                         // API Key Section
                         VStack(alignment: .leading, spacing: 8) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("OpenAI API Key")
+                                Text("OpenAI API Key (Optional)")
                                     .font(.title2)
                                     .fontWeight(.semibold)
                                 
-                                Text("Uses gpt-4o-mini-transcribe and gpt-4.1. Typical cost is ~$0.20/hour. Your Mac communicates directly with OpenAI.")
+                                Text("Used for AI-generated notes after the meeting. Transcription runs locally on your Mac with a bundled Parakeet model.")
                                     .font(.body)
                                 .foregroundColor(.secondary)
                             }
@@ -62,7 +62,7 @@ struct OnboardingView: View {
                             }
                             .buttonStyle(.link)
                             
-                            SecureField("OpenAI API Key", text: $apiKey)
+                            SecureField("OpenAI API Key for note generation", text: $apiKey)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.body)
                             
@@ -171,7 +171,6 @@ struct OnboardingView: View {
     private var canProceed: Bool {
         return micPermissionGranted && 
                systemAudioPermissionGranted && 
-               !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                hasAcceptedTerms
     }
     

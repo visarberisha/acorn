@@ -22,7 +22,7 @@ export default function Hero() {
         </h1>
 
         <p className="text-xl md:text-2xl text-gray-300 mb-8 max-w-[52rem] mx-auto leading-relaxed">
-          Just you and your OpenAI API key. <br className="block md:hidden" />Go crazy.
+          Local Parakeet transcription on your Mac. <br className="block md:hidden" />Use OpenAI only for enhanced notes.
         </p>
 
         <div className="flex flex-wrap justify-center gap-6 mb-12">
@@ -71,7 +71,7 @@ export default function Hero() {
             />
           </div>
             <p className="text-sm text-gray-400 text-center mt-4">
-              Watch how Meetingnotes transcribes meetings and generates AI-enhanced notes in real-time
+              Watch how Meetingnotes transcribes meetings locally and generates AI-enhanced notes in real-time
             </p>
         </div>
 

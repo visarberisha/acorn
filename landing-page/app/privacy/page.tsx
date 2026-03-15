@@ -23,7 +23,7 @@ export default function PrivacyPolicy() {
             
             <h3 className="text-xl font-semibold mb-3">2.1 Audio Data</h3>
             <p className="text-gray-300 mb-4">
-              Meetingnotes captures audio from your device's microphone and system audio during meetings. This audio data is processed locally on your device and is sent to OpenAI's services for transcription and AI summary generation.
+              Meetingnotes captures audio from your device's microphone and system audio during meetings. This audio data is processed locally on your device for transcription, and transcripts may be sent to OpenAI only when you choose to generate AI summaries.
             </p>
             
             <h3 className="text-xl font-semibold mb-3">2.2 Meeting Data</h3>
@@ -52,7 +52,7 @@ export default function PrivacyPolicy() {
             
             <h3 className="text-xl font-semibold mb-3">3.1 Audio Processing</h3>
             <p className="text-gray-300 mb-4">
-              Audio data is sent to OpenAI's Speech-to-Text (STT) API for transcription. The resulting transcript is then sent to OpenAI's language models for AI summary generation. According to OpenAI's data usage policy, they may securely retain API inputs and outputs for up to 30 days to identify abuse.
+              Audio transcription runs locally on your device using a bundled speech recognition model. If you generate AI-enhanced notes, the resulting transcript and your notes are sent to OpenAI's language models for summary generation. According to OpenAI's data usage policy, they may securely retain API inputs and outputs for up to 30 days to identify abuse.
             </p>
             
             <h3 className="text-xl font-semibold mb-3">3.2 Analytics</h3>
@@ -66,7 +66,7 @@ export default function PrivacyPolicy() {
             
             <h3 className="text-xl font-semibold mb-3">4.1 OpenAI</h3>
             <p className="text-gray-300 mb-4">
-              Audio recordings and transcripts are sent to OpenAI for processing. OpenAI's handling of this data is governed by their privacy policy and terms of service. OpenAI may retain data for up to 30 days for abuse detection purposes.
+              Meeting recordings are not sent to OpenAI for transcription. If you choose to generate AI-enhanced notes, the transcript text and any notes you provide are sent to OpenAI for processing. OpenAI's handling of that data is governed by their privacy policy and terms of service.
             </p>
             <p className="text-gray-300 mb-4">
               For more information about OpenAI's data handling practices, please refer to their{" "}
@@ -124,7 +124,7 @@ export default function PrivacyPolicy() {
           <section className="mb-8">
             <h2 className="text-2xl font-semibold mb-4">8. International Data Transfers</h2>
             <p className="text-gray-300 mb-4">
-              When you use our app, your audio data may be transferred to and processed by OpenAI, which may be located in different countries. This transfer is necessary for the app's functionality.
+              When you choose to generate AI-enhanced notes, your transcript text may be transferred to and processed by OpenAI, which may be located in different countries. This transfer is optional and only required for note generation.
             </p>
           </section>
 

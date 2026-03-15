@@ -79,7 +79,7 @@ export default function TermsOfService() {
             
             <h3 className="text-xl font-semibold mb-3">4.2 Third-Party Services</h3>
             <p className="text-gray-300 mb-4">
-              The App relies on third-party services (OpenAI) for AI processing. We are not responsible for the availability, accuracy, or performance of these third-party services.
+              The App relies on local speech recognition for transcription and uses third-party services (OpenAI) only for optional AI note generation. We are not responsible for the availability, accuracy, or performance of those third-party services.
             </p>
           </section>
 

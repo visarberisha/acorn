@@ -71,7 +71,7 @@ export default function Pricing() {
                       <div>
                         <h4 className="font-semibold text-white mb-1">Bring Your Own API Keys</h4>
                         <p className="text-gray-300 text-sm">
-                          Use your OpenAI API key. Pay only for what you use, directly to the providers.
+                          Use your OpenAI API key only for AI-generated notes. Local Parakeet transcription is bundled with the app.
                         </p>
                       </div>
                     </div>
@@ -91,7 +91,7 @@ export default function Pricing() {
                       <div>
                         <h4 className="font-semibold text-white mb-1">Typical Costs</h4>
                         <p className="text-gray-300 text-sm">
-                          ~$0.20/hour using gpt-4o-mini-transcribe for transcription and gpt-4.1-mini for summarization.
+                          Typical costs now come only from note generation, depending on the OpenAI model you choose.
                         </p>
                       </div>
                     </div>
@@ -104,8 +104,8 @@ export default function Pricing() {
                 <div className="grid md:grid-cols-4 gap-4 text-sm">
                   <div className="text-center">
                     <div className="font-semibold text-white">Meetingnotes</div>
-                    <div className="text-green-400">$0 + API costs</div>
-                    <div className="text-gray-400">~$0.20/hour</div>
+                    <div className="text-green-400">$0 + optional note costs</div>
+                    <div className="text-gray-400">Local transcription included</div>
                   </div>
                   <div className="text-center">
                     <div className="font-semibold text-white">Granola</div>
