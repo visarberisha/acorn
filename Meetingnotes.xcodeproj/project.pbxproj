@@ -72,6 +72,7 @@
 				CC5718142E201D8D0042BA88 /* Sources */,
 				CC5718152E201D8D0042BA88 /* Frameworks */,
 				CC5718162E201D8D0042BA88 /* Resources */,
+				CC9B2F172F0000010042BA88 /* Bundle Local ASR */,
 			);
 			buildRules = (
 			);
@@ -91,6 +92,34 @@
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		CC9B2F172F0000010042BA88 /* Bundle Local ASR */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/asr-worker/target/release/meetingnotes-asr-worker",
+				"$(SRCROOT)/asr-worker/models/realtime_eou_120m-v1-onnx/encoder.onnx",
+				"$(SRCROOT)/asr-worker/models/realtime_eou_120m-v1-onnx/decoder_joint.onnx",
+				"$(SRCROOT)/asr-worker/models/realtime_eou_120m-v1-onnx/tokenizer.json",
+				"$(SRCROOT)/scripts/copy_local_asr_resources.sh",
+			);
+			name = "Bundle Local ASR";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LocalASR/meetingnotes-asr-worker",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LocalASR/realtime_eou_120m-v1-onnx",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/scripts/copy_local_asr_resources.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXProject section */
 		CC5718102E201D8D0042BA88 /* Project object */ = {

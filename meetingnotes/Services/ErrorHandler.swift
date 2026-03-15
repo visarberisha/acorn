@@ -177,7 +177,7 @@ struct HTTPError: Error {
 
 /// Common error messages
 enum ErrorMessage {
-    static let noAPIKey = "OpenAI API key not found. Please configure your API key in Settings."
+    static let noAPIKey = "OpenAI API key not found. Please configure your API key in Settings to generate AI notes."
     static let noTemplate = "No template content found. Please select a valid template."
     static let noTranscript = "No transcript available. Please record some audio first."
     static let connectionTimeout = "Failed to connect to OpenAI transcription service. Please check your internet connection and API key."

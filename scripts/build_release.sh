@@ -32,6 +32,8 @@ fi
 
 BUILD_DIR="$(pwd)/build"
 RELEASES_DIR="$(pwd)/releases"
+ASR_WORKER_PATH="$(pwd)/asr-worker/target/release/meetingnotes-asr-worker"
+ASR_MODEL_DIR="$(pwd)/asr-worker/models/realtime_eou_120m-v1-onnx"
 # New: keep each release in its own sub-folder (e.g. releases/v1.0.2)
 VERSION_DIR="${RELEASES_DIR}/v${VERSION}"
 mkdir -p "$VERSION_DIR"
@@ -69,6 +71,20 @@ fi
 echo "📡 Notarization configured for Apple ID: $APPLE_ID"
 echo "🏷️  Team ID: $TEAM_ID"
 
+echo "🦀 Building bundled local ASR worker..."
+"$(pwd)/scripts/build_asr_worker.sh"
+
+if [ ! -x "$ASR_WORKER_PATH" ]; then
+    echo "❌ Local ASR worker not found at $ASR_WORKER_PATH"
+    exit 1
+fi
+
+if [ ! -d "$ASR_MODEL_DIR" ] || [ ! -f "$ASR_MODEL_DIR/encoder.onnx" ] || [ ! -f "$ASR_MODEL_DIR/decoder_joint.onnx" ] || [ ! -f "$ASR_MODEL_DIR/tokenizer.json" ]; then
+    echo "❌ Local Parakeet model assets are missing from $ASR_MODEL_DIR"
+    echo "   Run ./scripts/download_parakeet_models.sh or place the ONNX files there before releasing."
+    exit 1
+fi
+
 # Clean and build a *universal* binary (arm64 + x86_64)
 # -----------------------------------------------------
 # Xcode will only build the active architecture by default ("My Mac") which results in an
@@ -98,6 +114,14 @@ if [ ! -d "$APP_PATH" ]; then
     exit 1
 fi
 
+echo "📦 Bundling local ASR runtime..."
+ASR_BUNDLE_DIR="$APP_PATH/Contents/Resources/LocalASR"
+mkdir -p "$ASR_BUNDLE_DIR"
+cp "$ASR_WORKER_PATH" "$ASR_BUNDLE_DIR/meetingnotes-asr-worker"
+chmod +x "$ASR_BUNDLE_DIR/meetingnotes-asr-worker"
+rm -rf "$ASR_BUNDLE_DIR/realtime_eou_120m-v1-onnx"
+cp -R "$ASR_MODEL_DIR" "$ASR_BUNDLE_DIR/realtime_eou_120m-v1-onnx"
+
 # 🔏 Production code signing with hardened runtime -------------------------------------------------
 
 echo "🔏 Code signing all embedded frameworks and components..."
@@ -125,6 +149,17 @@ find "$APP_PATH" -name "*.framework" -type d | while read framework; do
       --sign "$DEVELOPER_ID" \
       --timestamp \
       "$framework"
+done
+
+# Sign additional bundled Mach-O binaries such as the local ASR worker
+find "$APP_PATH/Contents/Resources" -type f -perm +111 -exec sh -c 'file "$1" | grep -q "Mach-O"' _ {} \; -print | while read binary; do
+    echo "   Signing bundled executable: $(basename "$binary")"
+    codesign \
+      --force \
+      --options runtime \
+      --sign "$DEVELOPER_ID" \
+      --timestamp \
+      "$binary"
 done
 
 # Sign all XPC services

@@ -101,8 +101,7 @@ export default function DownloadPage() {
                 </div>
                 <h2 className="text-2xl font-bold mb-4">Get API Key</h2>
                 <p className="text-gray-300 mb-6">
-                  You'll need it to transcribe and generate enhanced notes.
-                  (~$0.20/hour)
+                  You'll only need it for AI-generated notes after the meeting.
                 </p>
                 <Button
                   size="lg"

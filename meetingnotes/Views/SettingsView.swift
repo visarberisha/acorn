@@ -15,11 +15,11 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 24) {
                 // API Configuration Section
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("OpenAI API Key")
+                    Text("OpenAI API Key for Notes")
                         .font(.headline)
                         .foregroundColor(.primary)
 
-                    Text("Stored locally and encrypted in Keychain.")
+                    Text("Stored locally and encrypted in Keychain. Only used for AI-generated notes, not transcription.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     

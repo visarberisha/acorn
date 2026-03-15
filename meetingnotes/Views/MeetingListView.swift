@@ -194,29 +194,54 @@ struct MeetingRowView: View {
 
 struct CollapsedTranscriptChunkView: View {
     let chunk: CollapsedTranscriptChunk
+
+    private var isMic: Bool {
+        chunk.source == .mic
+    }
     
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            // Source indicator
-            HStack(spacing: 4) {
-                Image(systemName: chunk.source.icon)
-                    .font(.caption)
-                    .foregroundColor(chunk.source == .mic ? .blue : .orange)
-                
-                Text(chunk.source.displayName)
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundColor(chunk.source == .mic ? .blue : .orange)
+        HStack {
+            if isMic {
+                Spacer(minLength: 40)
             }
-            .frame(width: 50, alignment: .leading)
-            
-            // Transcript text
-            Text(chunk.combinedText)
-                .font(.body)
-                .foregroundColor(.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: isMic ? .trailing : .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    if !isMic {
+                        Image(systemName: chunk.source.icon)
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    }
+
+                    Text(chunk.source.displayName)
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .foregroundColor(isMic ? .blue : .orange)
+
+                    if isMic {
+                        Image(systemName: chunk.source.icon)
+                            .font(.caption)
+                            .foregroundColor(.blue)
+                    }
+                }
+
+                Text(chunk.combinedText)
+                    .font(.body)
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(isMic ? .trailing : .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(isMic ? Color.blue.opacity(0.12) : Color.orange.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .frame(maxWidth: 420, alignment: isMic ? .trailing : .leading)
+
+            if !isMic {
+                Spacer(minLength: 40)
+            }
         }
-        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
     }
 }
 

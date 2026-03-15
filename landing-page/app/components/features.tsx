@@ -7,7 +7,7 @@ export default function Features() {
       icon: <Mic className="w-8 h-8 text-blue-400" />,
       title: "Live Transcription",
       description:
-        "Records mic + system audio and uses OpenAI for real-time transcripts. No meeting bots required.",
+        "Records mic + system audio and runs local Parakeet streaming transcription directly on your Mac. No meeting bots required.",
       image: "/transcript.png",
     },
     {
@@ -21,7 +21,7 @@ export default function Features() {
       icon: <Settings className="w-8 h-8 text-green-400" />,
       title: "Customization & Privacy",
       description:
-        "Edit the system prompt and bring your own API key. Everything is stored locally.",
+        "Edit the system prompt and bring your own API key for note generation. Transcripts and recordings stay local.",
       image: "/settings.png",
     },  
     {

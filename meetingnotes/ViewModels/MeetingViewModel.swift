@@ -114,6 +114,7 @@ class MeetingViewModel: ObservableObject {
         recordingSessionManager.$errorMessage
             .compactMap { $0 }
             .sink { [weak self] errorMessage in
+                self?.isStartingRecording = false
                 // Suppress non-critical, self-healing errors that should not distract the user
                 let lowercased = errorMessage.lowercased()
                 if errorMessage == ErrorMessage.sessionExpired || lowercased.contains("socket is not connected") {
@@ -179,25 +180,8 @@ class MeetingViewModel: ObservableObject {
     }
     
     func startRecording() {
-        // Validate API key before starting recording
-        isValidatingKey = true
         isStartingRecording = true
-        Task {
-            let validationResult = await APIKeyValidator.shared.validateCurrentAPIKey()
-            defer { isValidatingKey = false }
-
-            switch validationResult {
-            case .success():
-                // Key is valid, proceed with recording
-                recordingSessionManager.startRecording(for: meeting.id)
-            case .failure(let error):
-                // Show error message
-                errorMessage = error.localizedDescription
-                // Cancel starting if validation failed
-                isStartingRecording = false
-                print("❌ API key validation failed: \(error.localizedDescription)")
-            }
-        }
+        recordingSessionManager.startRecording(for: meeting.id)
     }
     
     func stopRecording() {

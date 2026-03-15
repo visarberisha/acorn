@@ -100,14 +100,14 @@ Instructions for cloning the repo, installing packages, configuring environment 
 Implemented:
 
 - Recording mic & system audio
-- Live transcript
+- Live transcript with local Parakeet streaming ASR
 - Ability to also write down additional notes
 - AI generated enhanced notes
 - Copy functionality
 - Meeting deletion functionality
 - Meeting search functionality
 - Abilty to edit system prompt
-- Use your own API key
+- Use your own OpenAI API key for AI-generated notes
 - Auto updates
 - Text formatting
 - Different note templates
