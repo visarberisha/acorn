@@ -18,6 +18,8 @@ class UserDefaultsManager {
         static let hasCompletedOnboarding = "hasCompletedOnboarding"
         static let hasAcceptedTerms = "hasAcceptedTerms"
         static let selectedTemplateId = "selectedTemplateId"
+        static let coworkingWorkspacePath = "coworkingWorkspacePath"
+        static let coworkingWorkspaceBookmark = "coworkingWorkspaceBookmark"
     }
     
     // MARK: - User Blurb
@@ -58,6 +60,23 @@ class UserDefaultsManager {
                 userDefaults.set(uuid.uuidString, forKey: Keys.selectedTemplateId)
             } else {
                 userDefaults.removeObject(forKey: Keys.selectedTemplateId)
+            }
+        }
+    }
+
+    // MARK: - Coworking Workspace
+    var coworkingWorkspacePath: String {
+        get { userDefaults.string(forKey: Keys.coworkingWorkspacePath) ?? "" }
+        set { userDefaults.set(newValue, forKey: Keys.coworkingWorkspacePath) }
+    }
+
+    var coworkingWorkspaceBookmark: Data? {
+        get { userDefaults.data(forKey: Keys.coworkingWorkspaceBookmark) }
+        set {
+            if let newValue {
+                userDefaults.set(newValue, forKey: Keys.coworkingWorkspaceBookmark)
+            } else {
+                userDefaults.removeObject(forKey: Keys.coworkingWorkspaceBookmark)
             }
         }
     }

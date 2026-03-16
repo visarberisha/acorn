@@ -31,6 +31,8 @@ class AudioManager: NSObject, ObservableObject {
     private var micRetryCount = 0
     private let maxMicRetries = 3
     private var currentInterim: [AudioSource: String] = [.mic: "", .system: ""]
+    private var pendingTurnBreak = false
+    private var currentRecordingSegmentID: UUID?
     private var cancellables = Set<AnyCancellable>()
     private var debugAudioPacketCount: [AudioSource: Int] = [.mic: 0, .system: 0]
     private var debugLastAudioLogAt: [AudioSource: Date] = [:]
@@ -77,6 +79,9 @@ class AudioManager: NSObject, ObservableObject {
         print("Starting recording...")
         errorMessage = nil
         stopRecordingInternal()
+        resetInterimState(preservingExistingTranscript: true)
+        pendingTurnBreak = true
+        currentRecordingSegmentID = UUID()
 
         do {
             try localASRClient.startSession()
@@ -378,6 +383,7 @@ class AudioManager: NSObject, ObservableObject {
     }
 
     func stopRecording() {
+        finalizePendingTranscriptChunks()
         isRecording = false
         AudioLevelManager.shared.updateRecordingState(false)
         print("Stopping recording...")
@@ -397,7 +403,37 @@ class AudioManager: NSObject, ObservableObject {
         cleanupAudioEngine()
         micRetryCount = 0
         localASRClient.stopSession()
+        resetInterimState(preservingExistingTranscript: true)
+        pendingTurnBreak = false
+        currentRecordingSegmentID = nil
         print("Recording stopped")
+    }
+
+    private func finalizePendingTranscriptChunks() {
+        transcriptChunks = transcriptChunks.map { chunk in
+            guard !chunk.isFinal else { return chunk }
+            return TranscriptChunk(
+                id: chunk.id,
+                timestamp: chunk.timestamp,
+                source: chunk.source,
+                text: chunk.text,
+                isFinal: true,
+                startsNewTurn: chunk.startsNewTurn,
+                recordingSegmentID: chunk.recordingSegmentID
+            )
+        }
+        currentInterim = [.mic: "", .system: ""]
+    }
+
+    private func resetInterimState(preservingExistingTranscript: Bool) {
+        currentInterim = [.mic: "", .system: ""]
+
+        guard preservingExistingTranscript else {
+            transcriptChunks = []
+            return
+        }
+
+        transcriptChunks.removeAll { !$0.isFinal }
     }
 
     private func processAudioBuffer(
@@ -481,27 +517,50 @@ class AudioManager: NSObject, ObservableObject {
     private func applyInterimTranscript(_ delta: String, source: AudioSource) {
         currentInterim[source, default: ""] += delta
 
+        var startsNewTurn = false
         if let lastIndex = transcriptChunks.lastIndex(where: { !$0.isFinal && $0.source == source }) {
+            startsNewTurn = transcriptChunks[lastIndex].startsNewTurn
             transcriptChunks.remove(at: lastIndex)
+        }
+
+        if pendingTurnBreak {
+            startsNewTurn = true
+            pendingTurnBreak = false
         }
 
         let chunk = TranscriptChunk(
             timestamp: Date(),
             source: source,
             text: currentInterim[source] ?? "",
-            isFinal: false
+            isFinal: false,
+            startsNewTurn: startsNewTurn,
+            recordingSegmentID: currentRecordingSegmentID
         )
         transcriptChunks.append(chunk)
     }
 
     private func applyFinalTranscript(_ transcript: String, source: AudioSource) {
-        transcriptChunks.removeAll { !$0.isFinal && $0.source == source }
+        var startsNewTurn = false
+        transcriptChunks.removeAll { chunk in
+            guard !chunk.isFinal && chunk.source == source else {
+                return false
+            }
+            startsNewTurn = startsNewTurn || chunk.startsNewTurn
+            return true
+        }
+
+        if pendingTurnBreak {
+            startsNewTurn = true
+            pendingTurnBreak = false
+        }
 
         let chunk = TranscriptChunk(
             timestamp: Date(),
             source: source,
             text: transcript,
-            isFinal: true
+            isFinal: true,
+            startsNewTurn: startsNewTurn,
+            recordingSegmentID: currentRecordingSegmentID
         )
         transcriptChunks.append(chunk)
         currentInterim[source] = ""

@@ -75,6 +75,29 @@ struct OnboardingView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Coworking Workspace")
+                                    .font(.title2)
+                                    .fontWeight(.semibold)
+
+                                Text("Choose the workspace root where Acorn should save transcript markdown files. Acorn will create an `acorn_data` folder inside it.")
+                                    .font(.body)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Text(workspacePathText)
+                                .font(.caption)
+                                .foregroundColor(hasConfiguredWorkspace ? .primary : .secondary)
+                                .textSelection(.enabled)
+
+                            Button(hasConfiguredWorkspace ? "Change Workspace" : "Choose Workspace") {
+                                _ = settingsViewModel.chooseCoworkingWorkspace()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         
                         // Terms Section
                         VStack(alignment: .leading, spacing: 8) {
@@ -155,6 +178,7 @@ struct OnboardingView: View {
         .onAppear {
             checkPermissions()
             settingsViewModel.loadAPIKey()
+            settingsViewModel.refreshWorkspacePath()
             apiKey = settingsViewModel.settings.openAIKey
             hasAcceptedTerms = settingsViewModel.settings.hasAcceptedTerms
         }
@@ -171,7 +195,18 @@ struct OnboardingView: View {
     private var canProceed: Bool {
         return micPermissionGranted && 
                systemAudioPermissionGranted && 
-               hasAcceptedTerms
+               hasAcceptedTerms &&
+               hasConfiguredWorkspace
+    }
+
+    private var hasConfiguredWorkspace: Bool {
+        settingsViewModel.hasConfiguredWorkspace
+    }
+
+    private var workspacePathText: String {
+        settingsViewModel.coworkingWorkspaceDisplayPath.isEmpty
+            ? CoworkingWorkspaceManager.shared.suggestedWorkspaceURL.path
+            : settingsViewModel.coworkingWorkspaceDisplayPath
     }
     
     private func checkPermissions() {

@@ -180,6 +180,12 @@ class MeetingViewModel: ObservableObject {
     }
     
     func startRecording() {
+        guard CoworkingWorkspaceManager.shared.hasConfiguredWorkspace() else {
+            isStartingRecording = false
+            errorMessage = "Choose a coworking workspace in Settings before recording."
+            return
+        }
+
         isStartingRecording = true
         recordingSessionManager.startRecording(for: meeting.id)
     }
@@ -243,10 +249,12 @@ class MeetingViewModel: ObservableObject {
     func saveMeeting() {
         if isDeleted { return }
         print("💾 Saving meeting: \(meeting.id)")
-        let success = LocalStorageManager.shared.saveMeeting(meeting)
-        print("💾 Save result: \(success ? "SUCCESS" : "FAILED")")
-        if success {
-            NotificationCenter.default.post(name: .meetingSaved, object: meeting)
+        if let savedMeeting = LocalStorageManager.shared.saveMeeting(meeting) {
+            meeting = savedMeeting
+            print("💾 Save result: SUCCESS")
+            NotificationCenter.default.post(name: .meetingSaved, object: savedMeeting)
+        } else {
+            print("💾 Save result: FAILED")
         }
     }
     

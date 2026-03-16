@@ -19,6 +19,11 @@ struct Settings: Codable {
         get { UserDefaultsManager.shared.selectedTemplateId }
         set { UserDefaultsManager.shared.selectedTemplateId = newValue }
     }
+
+    var coworkingWorkspacePath: String {
+        get { UserDefaultsManager.shared.coworkingWorkspacePath }
+        set { UserDefaultsManager.shared.coworkingWorkspacePath = newValue }
+    }
     
     var hasCompletedOnboarding: Bool {
         get { UserDefaultsManager.shared.hasCompletedOnboarding }

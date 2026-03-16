@@ -30,6 +30,33 @@ struct SettingsView: View {
                 
                 // Note Templates Section: only the Manage Templates button
                 VStack(alignment: .leading, spacing: 8) {
+                    Text("Coworking Workspace")
+                        .font(.headline)
+                        .foregroundColor(.primary)
+
+                    Text("Choose the workspace root where Acorn should save transcript markdown files. Acorn will create an `acorn_data` folder inside it.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    Text(viewModel.coworkingWorkspaceDisplayPath.isEmpty ? "No workspace selected" : viewModel.coworkingWorkspaceDisplayPath)
+                        .font(.caption)
+                        .foregroundColor(viewModel.coworkingWorkspaceDisplayPath.isEmpty ? .secondary : .primary)
+                        .textSelection(.enabled)
+
+                    Button {
+                        _ = viewModel.chooseCoworkingWorkspace()
+                    } label: {
+                        Text(viewModel.coworkingWorkspaceDisplayPath.isEmpty ? "Choose Workspace" : "Change Workspace")
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(Color.secondary.opacity(0.2))
+                            .cornerRadius(8)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Note Templates Section: only the Manage Templates button
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Note Templates")
                         .font(.headline)
                         .foregroundColor(.primary)
@@ -171,6 +198,7 @@ struct SettingsView: View {
         .onAppear {
             viewModel.loadTemplates()
             viewModel.loadAPIKey()
+            viewModel.refreshWorkspacePath()
         }
         .onDisappear {
             DispatchQueue.main.async {

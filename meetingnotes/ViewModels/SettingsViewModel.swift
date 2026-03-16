@@ -7,9 +7,11 @@ class SettingsViewModel: ObservableObject {
     @Published var saveMessage = ""
     @Published var showingSaveMessage = false
     @Published var templates: [NoteTemplate] = []
+    @Published var coworkingWorkspaceDisplayPath = ""
     
     init() {
         loadTemplates()
+        refreshWorkspacePath()
     }
     
     /// Loads the API key from keychain (only called when actually needed)
@@ -56,10 +58,13 @@ class SettingsViewModel: ObservableObject {
         // Only save API key to keychain - other values are automatically saved to UserDefaults
         // via computed properties when they're modified
         let openAISaved = KeychainHelper.shared.saveAPIKey(settings.openAIKey)
+        let hasWorkspace = CoworkingWorkspaceManager.shared.hasConfiguredWorkspace()
 
         if showMessage {
-            if openAISaved {
+            if openAISaved && hasWorkspace {
                 saveMessage = "Settings saved successfully!"
+            } else if !hasWorkspace {
+                saveMessage = "Choose a coworking workspace to save transcripts."
             } else {
                 saveMessage = "Error saving settings"
             }
@@ -92,4 +97,23 @@ class SettingsViewModel: ObservableObject {
         // This will cause ContentView to re-evaluate and show onboarding
         NotificationCenter.default.post(name: Notification.Name("OnboardingReset"), object: nil)
     }
-} 
+
+    @discardableResult
+    func chooseCoworkingWorkspace() -> Bool {
+        guard let selectedURL = CoworkingWorkspaceManager.shared.chooseWorkspaceDirectory() else {
+            return false
+        }
+
+        settings.coworkingWorkspacePath = selectedURL.path
+        refreshWorkspacePath()
+        return true
+    }
+
+    func refreshWorkspacePath() {
+        coworkingWorkspaceDisplayPath = settings.coworkingWorkspacePath
+    }
+
+    var hasConfiguredWorkspace: Bool {
+        CoworkingWorkspaceManager.shared.hasConfiguredWorkspace()
+    }
+}

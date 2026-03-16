@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var settingsViewModel = SettingsViewModel()
+    @StateObject private var meetingListViewModel = MeetingListViewModel()
     @State private var showingSettings = false
     
     var body: some View {
@@ -16,7 +17,7 @@ struct ContentView: View {
             if !settingsViewModel.settings.hasCompletedOnboarding {
                 OnboardingView(settingsViewModel: settingsViewModel)
             } else {
-                MeetingListView(settingsViewModel: settingsViewModel)
+                MeetingListView(viewModel: meetingListViewModel, settingsViewModel: settingsViewModel)
             }
         }
     }

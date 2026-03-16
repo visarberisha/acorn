@@ -6,7 +6,6 @@ import PostHog
 @MainActor
 class MeetingListViewModel: ObservableObject {
     @Published var meetings: [Meeting] = []
-    @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var searchText: String = ""
     
@@ -36,29 +35,37 @@ class MeetingListViewModel: ObservableObject {
         
         // Listen for saved meeting notifications to refresh the list
         NotificationCenter.default.publisher(for: .meetingSaved)
-            .sink { [weak self] _ in
-                print("🔔 Meeting saved notification received. Reloading meetings list...")
-                self?.loadMeetings()
+            .sink { [weak self] notification in
+                guard let self else { return }
+                if let savedMeeting = notification.object as? Meeting {
+                    print("🔔 Meeting saved notification received. Updating meetings list...")
+                    self.upsertMeeting(savedMeeting)
+                } else {
+                    self.loadMeetings()
+                }
             }
             .store(in: &cancellables)
         
         NotificationCenter.default.publisher(for: .meetingDeleted)
-            .sink { [weak self] _ in
-                print("🔔 Meeting deleted notification received. Reloading meetings list...")
-                self?.loadMeetings()
+            .sink { [weak self] notification in
+                guard let self else { return }
+                if let deletedMeeting = notification.object as? Meeting {
+                    print("🔔 Meeting deleted notification received. Removing meeting from list...")
+                    self.meetings.removeAll { $0.id == deletedMeeting.id }
+                } else {
+                    self.loadMeetings()
+                }
             }
             .store(in: &cancellables)
     }
     
     func loadMeetings() {
-        isLoading = true
         errorMessage = nil
         
         DispatchQueue.main.async { [weak self] in
             let loadedMeetings = LocalStorageManager.shared.loadMeetings()
             print("📋 Loaded \(loadedMeetings.count) meetings")
             self?.meetings = loadedMeetings
-            self?.isLoading = false
         }
     }
     
@@ -68,11 +75,20 @@ class MeetingListViewModel: ObservableObject {
     }
     
     func createNewMeeting() -> Meeting {
-        let newMeeting = Meeting()
-        meetings.insert(newMeeting, at: 0)
-        _ = LocalStorageManager.shared.saveMeeting(newMeeting)
+        let newMeeting = LocalStorageManager.shared.saveMeeting(Meeting()) ?? Meeting()
+        upsertMeeting(newMeeting)
         // Track meeting creation event
         PostHogSDK.shared.capture("meeting_created")
         return newMeeting
     }
-} 
+
+    private func upsertMeeting(_ meeting: Meeting) {
+        if let index = meetings.firstIndex(where: { $0.id == meeting.id }) {
+            meetings[index] = meeting
+        } else {
+            meetings.append(meeting)
+        }
+
+        meetings.sort { $0.date > $1.date }
+    }
+}
