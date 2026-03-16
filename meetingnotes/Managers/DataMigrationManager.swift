@@ -19,13 +19,42 @@ class DataMigrationManager {
             return nil
         }
 
-        // Future migrations can be added here as `switch` cases.
-        if meeting.dataVersion < Meeting.currentDataVersion {
-            print("⚠️ No migration path for versions \(meeting.dataVersion + 1)...\(Meeting.currentDataVersion)")
+        var migratedMeeting = meeting
+        var workingVersion = meeting.dataVersion
+
+        if workingVersion < 2 {
+            migratedMeeting.recordingKind = .meeting
+            workingVersion = 2
+        }
+
+        if workingVersion < 3 {
+            migratedMeeting.micSpeakerName = "You"
+            migratedMeeting.systemSpeakerName = "Them"
+            workingVersion = 3
+        }
+
+        if workingVersion < 4 {
+            migratedMeeting.transcriptChunks = migratedMeeting.transcriptChunks.map { chunk in
+                TranscriptChunk(
+                    id: chunk.id,
+                    timestamp: chunk.timestamp,
+                    source: chunk.source,
+                    text: chunk.text,
+                    isFinal: true,
+                    startsNewTurn: chunk.startsNewTurn,
+                    recordingSegmentID: chunk.recordingSegmentID
+                )
+            }
+            workingVersion = 4
+        }
+
+        if workingVersion != Meeting.currentDataVersion {
+            print("⚠️ No migration path for versions \(workingVersion + 1)...\(Meeting.currentDataVersion)")
             return nil
         }
 
-        return meeting
+        migratedMeeting.dataVersion = workingVersion
+        return migratedMeeting
     }
     
     // Future migrateXToVersionY helpers will go here as needed

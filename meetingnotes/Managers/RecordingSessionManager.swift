@@ -66,9 +66,27 @@ class RecordingSessionManager: ObservableObject {
         
         // Load the meeting to get existing transcript chunks
         if let existingMeeting = LocalStorageManager.shared.loadMeetings().first(where: { $0.id == meetingId }) {
-            activeRecordingTranscriptChunks = existingMeeting.transcriptChunks
+            let normalizedChunks = existingMeeting.transcriptChunks.map { chunk in
+                TranscriptChunk(
+                    id: chunk.id,
+                    timestamp: chunk.timestamp,
+                    source: chunk.source,
+                    text: chunk.text,
+                    isFinal: true,
+                    startsNewTurn: chunk.startsNewTurn,
+                    recordingSegmentID: chunk.recordingSegmentID
+                )
+            }
+
+            activeRecordingTranscriptChunks = normalizedChunks
             // Seed the audio manager with existing chunks
-            audioManager.transcriptChunks = existingMeeting.transcriptChunks
+            audioManager.transcriptChunks = normalizedChunks
+
+            if normalizedChunks != existingMeeting.transcriptChunks {
+                var normalizedMeeting = existingMeeting
+                normalizedMeeting.transcriptChunks = normalizedChunks
+                _ = LocalStorageManager.shared.saveMeeting(normalizedMeeting)
+            }
         }
         
         activeMeetingId = meetingId
@@ -102,10 +120,9 @@ class RecordingSessionManager: ObservableObject {
             meetings[index].transcriptChunks = chunks
             
             // Save the updated meeting
-            let success = LocalStorageManager.shared.saveMeeting(meetings[index])
-            if success {
+            if let savedMeeting = LocalStorageManager.shared.saveMeeting(meetings[index]) {
                 print("✅ Saved meeting transcript: \(meetingId.uuidString)")
-                NotificationCenter.default.post(name: .meetingSaved, object: meetings[index])
+                NotificationCenter.default.post(name: .meetingSaved, object: savedMeeting)
             } else {
                 print("❌ Failed to save meeting transcript: \(meetingId.uuidString)")
             }

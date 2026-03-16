@@ -33,27 +33,30 @@ class LocalStorageManager {
     
     /// Saves a meeting to local storage
     /// - Parameter meeting: The meeting to save
-    /// - Returns: True if successful, false otherwise
-    func saveMeeting(_ meeting: Meeting) -> Bool {
-        let fileURL = meetingsDirectory.appendingPathComponent("\(meeting.id.uuidString).json")
+    /// - Returns: The saved meeting, or nil if persistence failed
+    func saveMeeting(_ meeting: Meeting) -> Meeting? {
+        let preparedMeeting = waitForPreparedMeeting(meeting)
+        let fileURL = meetingsDirectory.appendingPathComponent("\(preparedMeeting.id.uuidString).json")
 
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted]
             encoder.dateEncodingStrategy = .iso8601
 
-            let data = try encoder.encode(meeting)
+            let data = try encoder.encode(preparedMeeting)
 
             // Write atomically using a temp file then replace
             let tmpURL = fileURL.appendingPathExtension("tmp")
             try data.write(to: tmpURL, options: .atomic)
             try FileManager.default.replaceItem(at: fileURL, withItemAt: tmpURL, backupItemName: nil, options: [], resultingItemURL: nil)
 
-            print("✅ Saved meeting: \(meeting.id)")
-            return true
+            waitForImmediateTranscriptSync(preparedMeeting)
+
+            print("✅ Saved meeting: \(preparedMeeting.id)")
+            return preparedMeeting
         } catch {
             print("❌ Failed to save meeting: \(error)")
-            return false
+            return nil
         }
     }
     
@@ -91,9 +94,9 @@ class LocalStorageManager {
                     }
 
                     if let migratedMeeting = DataMigrationManager.shared.migrateMeeting(meeting) {
-                        if saveMeeting(migratedMeeting) {
-                            print("✅ Migrated and saved meeting: \(migratedMeeting.id)")
-                            return migratedMeeting
+                        if let savedMeeting = saveMeeting(migratedMeeting) {
+                            print("✅ Migrated and saved meeting: \(savedMeeting.id)")
+                            return savedMeeting
                         }
                         print("❌ Failed to save migrated meeting: \(migratedMeeting.id)")
                     } else {
@@ -102,6 +105,8 @@ class LocalStorageManager {
                     // Return original if anything failed
                     return meeting
                 }
+
+                reconcileTranscriptArtifactsIfNeeded(for: meeting)
 
                 return meeting
             }
@@ -121,6 +126,7 @@ class LocalStorageManager {
         
         do {
             try FileManager.default.removeItem(at: fileURL)
+            waitForScheduledTranscriptDelete(meeting)
             print("✅ Deleted meeting: \(meeting.id)")
             return true
         } catch {
@@ -227,8 +233,7 @@ class LocalStorageManager {
     /// Saves non-sensitive settings to local storage
     /// - Parameter settings: The settings to save (sensitive data should use Keychain)
     func saveSettings(_ settings: Settings) -> Bool {
-        // For now, all settings are stored in Keychain
-        // This method is here for future non-sensitive settings
+        // Settings are persisted through UserDefaults-backed computed properties.
         return true
     }
     
@@ -241,4 +246,58 @@ class LocalStorageManager {
     var meetingsDirectoryURL: URL {
         meetingsDirectory
     }
-} 
+
+    private func waitForPreparedMeeting(_ meeting: Meeting) -> Meeting {
+        let semaphore = DispatchSemaphore(value: 0)
+        var preparedMeeting = meeting
+
+        Task {
+            preparedMeeting = await TranscriptStorageManager.shared.prepareMeetingForSave(meeting)
+            semaphore.signal()
+        }
+
+        semaphore.wait()
+        return preparedMeeting
+    }
+
+    private func waitForScheduledTranscriptSync(_ meeting: Meeting) {
+        let semaphore = DispatchSemaphore(value: 0)
+
+        Task {
+            await TranscriptStorageManager.shared.scheduleSync(for: meeting)
+            semaphore.signal()
+        }
+
+        semaphore.wait()
+    }
+
+    private func waitForImmediateTranscriptSync(_ meeting: Meeting) {
+        let semaphore = DispatchSemaphore(value: 0)
+
+        Task {
+            await TranscriptStorageManager.shared.syncNow(for: meeting)
+            semaphore.signal()
+        }
+
+        semaphore.wait()
+    }
+
+    private func waitForScheduledTranscriptDelete(_ meeting: Meeting) {
+        let semaphore = DispatchSemaphore(value: 0)
+
+        Task {
+            await TranscriptStorageManager.shared.scheduleDelete(for: meeting)
+            semaphore.signal()
+        }
+
+        semaphore.wait()
+    }
+
+    private func reconcileTranscriptArtifactsIfNeeded(for meeting: Meeting) {
+        let transcriptText = meeting.liveFormattedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcriptText.isEmpty else { return }
+        guard CoworkingWorkspaceManager.shared.hasConfiguredWorkspace() else { return }
+
+        waitForImmediateTranscriptSync(meeting)
+    }
+}

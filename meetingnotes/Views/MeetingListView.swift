@@ -1,10 +1,10 @@
 import SwiftUI
 
 struct MeetingListView: View {
-    @StateObject private var viewModel = MeetingListViewModel()
+    @ObservedObject var viewModel: MeetingListViewModel
     @ObservedObject var settingsViewModel: SettingsViewModel
     @StateObject private var recordingSessionManager = RecordingSessionManager.shared
-    @State private var selectedMeeting: Meeting?
+    @State private var selectedMeetingID: UUID?
     @State private var navigationPath = NavigationPath()
     
     var body: some View {
@@ -16,13 +16,6 @@ struct MeetingListView: View {
             detailContent
         }
         .navigationSplitViewStyle(.balanced)
-        .overlay {
-            if viewModel.isLoading {
-                ProgressView("Loading meetings...")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.clear)
-            }
-        }
     }
     
     private var sidebarContent: some View {
@@ -39,21 +32,26 @@ struct MeetingListView: View {
             
             Spacer().frame(height: 12) // Add space before list content
 
-            List(selection: $selectedMeeting) {
+            List(selection: $selectedMeetingID) {
                 // Only render meeting sections when there are meetings or loading state
                 ForEach(groupedMeetings, id: \.day) { dayGroup in
                     Section {
                         ForEach(dayGroup.meetings, id: \.id) { meeting in
-                            MeetingRowView(meeting: meeting)
-                                .tag(meeting)
+                            MeetingRowView(meeting: meeting, onDelete: {
+                                viewModel.deleteMeeting(meeting)
+                                if selectedMeetingID == meeting.id {
+                                    selectedMeetingID = nil
+                                }
+                            })
+                                .tag(meeting.id)
                         }
                         .onDelete { indexSet in
                             for index in indexSet {
                                 let meetingToDelete = dayGroup.meetings[index]
                                 viewModel.deleteMeeting(meetingToDelete)
                                 // Clear selection if the deleted meeting was selected
-                                if selectedMeeting?.id == meetingToDelete.id {
-                                    selectedMeeting = nil
+                                if selectedMeetingID == meetingToDelete.id {
+                                    selectedMeetingID = nil
                                 }
                             }
                         }
@@ -66,7 +64,7 @@ struct MeetingListView: View {
                 }
             }
             .overlay {
-                if viewModel.filteredMeetings.isEmpty && !viewModel.isLoading {
+                if viewModel.filteredMeetings.isEmpty {
                     ContentUnavailableView(
                         viewModel.searchText.isEmpty ? "No Meetings Yet" : "No Results",
                         systemImage: viewModel.searchText.isEmpty ? "mic.slash" : "magnifyingglass",
@@ -82,10 +80,10 @@ struct MeetingListView: View {
     private var detailContent: some View {
         NavigationStack(path: $navigationPath) {
             Group {
-                if let selectedMeeting = selectedMeeting {
+                if let selectedMeeting {
                     MeetingDetailContentView(meeting: selectedMeeting, onDelete: {
                         // When a meeting is deleted from the detail view, clear the selection
-                        self.selectedMeeting = nil
+                        self.selectedMeetingID = nil
                     })
                     .id(selectedMeeting.id) // Force recreation when selection changes
                 } else {
@@ -110,7 +108,7 @@ struct MeetingListView: View {
 
                     Button {
                         let newMeeting = viewModel.createNewMeeting()
-                        selectedMeeting = newMeeting
+                        selectedMeetingID = newMeeting.id
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -152,6 +150,11 @@ struct MeetingListView: View {
             return DayGroup(day: dayString, date: date, meetings: meetings.sorted { $0.date > $1.date })
         }.sorted { $0.date > $1.date }
     }
+
+    private var selectedMeeting: Meeting? {
+        guard let selectedMeetingID else { return nil }
+        return viewModel.meetings.first(where: { $0.id == selectedMeetingID })
+    }
 }
 
 struct DayGroup {
@@ -162,29 +165,56 @@ struct DayGroup {
 
 struct MeetingRowView: View {
     let meeting: Meeting
+    let onDelete: () -> Void
     @StateObject private var recordingSessionManager = RecordingSessionManager.shared
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Title or default
-            HStack(spacing: 4) {
-                if recordingSessionManager.isRecordingMeeting(meeting.id) {
-                    Image(systemName: "record.circle")
-                        .foregroundColor(.red)
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    if recordingSessionManager.isRecordingMeeting(meeting.id) {
+                        Image(systemName: "record.circle")
+                            .foregroundColor(.red)
+                            .font(.headline)
+                    }
+                    Text(meeting.title.isEmpty ? "Untitled meeting" : meeting.title)
                         .font(.headline)
+                        .lineLimit(1)
+                    Text(meeting.recordingKind.displayName)
+                        .font(.caption2)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.12))
+                        .clipShape(Capsule())
                 }
-                Text(meeting.title.isEmpty ? "Untitled meeting" : meeting.title)
-                    .font(.headline)
-                    .lineLimit(1)
+
+                HStack {
+                    Text(meeting.date, style: .time)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                }
             }
-            // Date
-            HStack {
-                Text(meeting.date, style: .time)
-                    .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer(minLength: 0)
+
+            Menu {
+                Button("Delete Meeting", role: .destructive, action: onDelete)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.secondary)
-                Spacer()
+                    .frame(width: 28, height: 28)
+                    .background(Color.secondary.opacity(0.08))
+                    .clipShape(Circle())
             }
+            .menuIndicator(.hidden)
+            .menuStyle(BorderlessButtonMenuStyle())
+            .buttonStyle(.plain)
+            .fixedSize()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
     }
 }
@@ -194,6 +224,13 @@ struct MeetingRowView: View {
 
 struct CollapsedTranscriptChunkView: View {
     let chunk: CollapsedTranscriptChunk
+    let speakerName: String
+    let showSpeakerLabel: Bool
+    let isEditingSpeaker: Bool
+    let speakerDraft: Binding<String>
+    let onEditSpeaker: () -> Void
+    let onSaveSpeaker: () -> Void
+    let onCancelEditingSpeaker: () -> Void
 
     private var isMic: Bool {
         chunk.source == .mic
@@ -206,22 +243,49 @@ struct CollapsedTranscriptChunkView: View {
             }
 
             VStack(alignment: isMic ? .trailing : .leading, spacing: 6) {
-                HStack(spacing: 4) {
-                    if !isMic {
-                        Image(systemName: chunk.source.icon)
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                    }
+                if showSpeakerLabel || isEditingSpeaker {
+                    HStack(spacing: 4) {
+                        if !isMic {
+                            Image(systemName: chunk.source.icon)
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                        }
 
-                    Text(chunk.source.displayName)
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(isMic ? .blue : .orange)
+                        if isEditingSpeaker {
+                            HStack(spacing: 4) {
+                                TextField("Speaker name", text: speakerDraft)
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(width: 140)
+                                    .onSubmit(onSaveSpeaker)
 
-                    if isMic {
-                        Image(systemName: chunk.source.icon)
-                            .font(.caption)
-                            .foregroundColor(.blue)
+                                Button(action: onSaveSpeaker) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.green)
+                                }
+                                .buttonStyle(.plain)
+
+                                Button(action: onCancelEditingSpeaker) {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            Button(action: onEditSpeaker) {
+                                Text(speakerName)
+                                    .font(.caption)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(isMic ? .blue : .orange)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Rename speaker")
+                        }
+
+                        if isMic {
+                            Image(systemName: chunk.source.icon)
+                                .font(.caption)
+                                .foregroundColor(.blue)
+                        }
                     }
                 }
 
@@ -251,10 +315,16 @@ struct MeetingDetailContentView: View {
     @State private var showDeleteAlert = false
     @State private var isEditing = false
     @State private var showCopyConfirmation = false
+    @State private var titleDraft: String
+    @State private var editingSpeakerChunkID: UUID?
+    @State private var editingSpeakerSource: AudioSource?
+    @State private var speakerDraft = ""
+    @FocusState private var titleFieldFocused: Bool
     let onDelete: () -> Void
     
     init(meeting: Meeting, onDelete: @escaping () -> Void) {
         self._viewModel = StateObject(wrappedValue: MeetingViewModel(meeting: meeting))
+        self._titleDraft = State(initialValue: meeting.title)
         self.onDelete = onDelete
     }
     
@@ -270,10 +340,17 @@ struct MeetingDetailContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 // Meeting Title with Menu
                 HStack {
-                    TextField("Meeting Title", text: $viewModel.meeting.title)
+                    TextField("Meeting Title", text: $titleDraft)
                         .font(.title2)
                         .fontWeight(.semibold)
                         .textFieldStyle(.plain)
+                        .focused($titleFieldFocused)
+                        .onChange(of: titleDraft) { _, newValue in
+                            viewModel.meeting.title = newValue
+                        }
+                        .onSubmit {
+                            persistTitleDraft()
+                        }
                     
                     Spacer()
                     
@@ -295,6 +372,16 @@ struct MeetingDetailContentView: View {
                     .frame(width: 20, height: 20)
                 }
                 .padding(.bottom, 10)
+
+                HStack(alignment: .center, spacing: 12) {
+                    Picker("", selection: $viewModel.meeting.recordingKind) {
+                        ForEach(RecordingKind.allCases, id: \.self) { kind in
+                            Text(kind.displayName).tag(kind)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 220)
+                }
                 
                 // Controls Section
                 HStack {
@@ -458,7 +545,18 @@ struct MeetingDetailContentView: View {
         } message: {
             Text("Are you sure you want to delete this meeting? This action cannot be undone.")
         }
+        .onChange(of: titleFieldFocused) { _, isFocused in
+            if !isFocused {
+                persistTitleDraft()
+            }
+        }
+        .onChange(of: viewModel.meeting.title) { _, newValue in
+            if !titleFieldFocused && titleDraft != newValue {
+                titleDraft = newValue
+            }
+        }
         .onDisappear {
+            persistTitleDraft()
             // Auto-delete empty meetings when leaving, otherwise save
             viewModel.deleteIfEmpty()
         }
@@ -499,8 +597,22 @@ struct MeetingDetailContentView: View {
                     .foregroundColor(.secondary)
             } else {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(viewModel.meeting.collapsedTranscriptChunks) { chunk in
-                        CollapsedTranscriptChunkView(chunk: chunk)
+                    ForEach(Array(viewModel.meeting.collapsedTranscriptChunks.enumerated()), id: \.element.id) { index, chunk in
+                        CollapsedTranscriptChunkView(
+                            chunk: chunk,
+                            speakerName: viewModel.meeting.speakerName(for: chunk.source),
+                            showSpeakerLabel: shouldShowSpeakerLabel(for: chunk, at: index),
+                            isEditingSpeaker: editingSpeakerChunkID == chunk.id,
+                            speakerDraft: Binding(
+                                get: { speakerDraft },
+                                set: { speakerDraft = $0 }
+                            ),
+                            onEditSpeaker: {
+                                beginEditingSpeaker(for: chunk)
+                            },
+                            onSaveSpeaker: saveEditedSpeaker,
+                            onCancelEditingSpeaker: cancelSpeakerEditing
+                        )
                     }
                 }
                 .padding()
@@ -532,6 +644,53 @@ struct MeetingDetailContentView: View {
                     .frame(maxHeight: .infinity)
             }
         }
+    }
+
+    private func beginEditingSpeaker(for chunk: CollapsedTranscriptChunk) {
+        editingSpeakerChunkID = chunk.id
+        editingSpeakerSource = chunk.source
+        speakerDraft = viewModel.meeting.speakerName(for: chunk.source)
+    }
+
+    private func saveEditedSpeaker() {
+        guard let source = editingSpeakerSource else {
+            cancelSpeakerEditing()
+            return
+        }
+
+        let trimmed = speakerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = trimmed.isEmpty ? (source == .mic ? "You" : "Them") : trimmed
+
+        switch source {
+        case .mic:
+            viewModel.meeting.micSpeakerName = resolvedName
+        case .system:
+            viewModel.meeting.systemSpeakerName = resolvedName
+        }
+
+        viewModel.saveMeeting()
+        cancelSpeakerEditing()
+    }
+
+    private func cancelSpeakerEditing() {
+        editingSpeakerChunkID = nil
+        editingSpeakerSource = nil
+        speakerDraft = ""
+    }
+
+    private func shouldShowSpeakerLabel(for chunk: CollapsedTranscriptChunk, at index: Int) -> Bool {
+        guard index > 0 else { return true }
+        let previousChunk = viewModel.meeting.collapsedTranscriptChunks[index - 1]
+        return previousChunk.source != chunk.source
+    }
+
+    private func persistTitleDraft() {
+        let trimmedDraft = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentTitle = viewModel.meeting.title.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard trimmedDraft != currentTitle else { return }
+        viewModel.meeting.title = titleDraft
+        viewModel.saveMeeting()
     }
 }
 
@@ -570,5 +729,5 @@ struct ShimmerOverlay: View {
 }
 
 #Preview {
-    MeetingListView(settingsViewModel: SettingsViewModel())
-} 
+    MeetingListView(viewModel: MeetingListViewModel(), settingsViewModel: SettingsViewModel())
+}
