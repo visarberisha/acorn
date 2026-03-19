@@ -1,14 +1,14 @@
 #!/bin/bash
 
-# Build and Release Script for Meetingnotes
+# Build and Release Script for Acorn
 # This script builds the app, creates a DMG, and generates the appcast
 
 set -e  # Exit on any error
 
 # Configuration
-APP_NAME="Meetingnotes"
-BUNDLE_ID="owen.meetingnotes"
-VERSION=$(grep -m1 "MARKETING_VERSION" Meetingnotes.xcodeproj/project.pbxproj | sed 's/.*= \(.*\);/\1/')
+APP_NAME="Acorn"
+BUNDLE_ID="owen.acorn"
+VERSION=$(grep -m1 "MARKETING_VERSION" Acorn.xcodeproj/project.pbxproj | sed 's/.*= \(.*\);/\1/')
 
 # Source environment variables if .env file exists
 if [ -f ".env" ]; then
@@ -26,13 +26,13 @@ APP_PASSWORD="${APP_PASSWORD:-}"
 
 if [ -z "$VERSION" ]; then
     echo "❌ Could not determine version from project file"
-    echo "   Make sure Meetingnotes.xcodeproj/project.pbxproj exists and contains MARKETING_VERSION"
+    echo "   Make sure Acorn.xcodeproj/project.pbxproj exists and contains MARKETING_VERSION"
     exit 1
 fi
 
 BUILD_DIR="$(pwd)/build"
 RELEASES_DIR="$(pwd)/releases"
-ASR_WORKER_PATH="$(pwd)/asr-worker/target/release/meetingnotes-asr-worker"
+ASR_WORKER_PATH="$(pwd)/asr-worker/target/release/acorn-asr-worker"
 ASR_MODEL_DIR="$(pwd)/asr-worker/models/realtime_eou_120m-v1-onnx"
 # New: keep each release in its own sub-folder (e.g. releases/v1.0.2)
 VERSION_DIR="${RELEASES_DIR}/v${VERSION}"
@@ -97,8 +97,8 @@ ARCHS="arm64 x86_64"
 
 echo "📦 Building universal app (archs: $ARCHS)..."
 xcodebuild \
-  -project Meetingnotes.xcodeproj \
-  -scheme meetingnotes \
+  -project Acorn.xcodeproj \
+  -scheme acorn \
   -configuration Release \
   -derivedDataPath "${BUILD_DIR}" \
   -destination 'generic/platform=macOS' \
@@ -117,8 +117,8 @@ fi
 echo "📦 Bundling local ASR runtime..."
 ASR_BUNDLE_DIR="$APP_PATH/Contents/Resources/LocalASR"
 mkdir -p "$ASR_BUNDLE_DIR"
-cp "$ASR_WORKER_PATH" "$ASR_BUNDLE_DIR/meetingnotes-asr-worker"
-chmod +x "$ASR_BUNDLE_DIR/meetingnotes-asr-worker"
+cp "$ASR_WORKER_PATH" "$ASR_BUNDLE_DIR/acorn-asr-worker"
+chmod +x "$ASR_BUNDLE_DIR/acorn-asr-worker"
 rm -rf "$ASR_BUNDLE_DIR/realtime_eou_120m-v1-onnx"
 cp -R "$ASR_MODEL_DIR" "$ASR_BUNDLE_DIR/realtime_eou_120m-v1-onnx"
 
@@ -188,7 +188,7 @@ echo "🔏 Code signing the main app with hardened runtime..."
 codesign \
   --force \
   --options runtime \
-  --entitlements "meetingnotes/meetingnotes.entitlements" \
+  --entitlements "acorn/acorn.entitlements" \
   --sign "$DEVELOPER_ID" \
   --timestamp \
   "$APP_PATH"
@@ -330,8 +330,8 @@ fi
 
 echo "🔧 Fixing download URLs in appcast.xml..."
 # Fix ZIP/DMG URLs to include version folder
-# Transform "https://github.com/.../download/Meetingnotes-1.0.3.zip" to "https://github.com/.../download/v1.0.3/Meetingnotes-1.0.3.zip"
-sed -i '' -E 's|url="([^"]*/download/)(Meetingnotes-([0-9]+\.[0-9]+\.[0-9]+)\.(zip\|dmg))"|url="\1v\3/\2"|g' appcast.xml
+# Transform "https://github.com/.../download/Acorn-1.0.3.zip" to "https://github.com/.../download/v1.0.3/Acorn-1.0.3.zip"
+sed -i '' -E 's|url="([^"]*/download/)(Acorn-([0-9]+\.[0-9]+\.[0-9]+)\.(zip\|dmg))"|url="\1v\3/\2"|g' appcast.xml
 
 # Fix delta URLs - they need to be in the version folder of the release they belong to
 # We'll need to parse the appcast to figure out which version each delta belongs to
@@ -362,7 +362,7 @@ for item in root.findall('.//item'):
                     # Extract just the filename
                     filename = url.split('/')[-1]
                     # Set the correct URL with version folder
-                    new_url = f'https://github.com/owengretzinger/meetingnotes/releases/download/v{version}/{filename}'
+                    new_url = f'https://github.com/visarberisha/acorn/releases/download/v{version}/{filename}'
                     enclosure.set('url', new_url)
 
         # Fix the main enclosure URL (ZIP/DMG) to point to the GitHub release asset
@@ -371,7 +371,7 @@ for item in root.findall('.//item'):
             url = main_enclosure.get('url')
             if url:
                 filename = url.split('/')[-1]
-                new_url = f'https://github.com/owengretzinger/meetingnotes/releases/download/v{version}/{filename}'
+                new_url = f'https://github.com/visarberisha/acorn/releases/download/v{version}/{filename}'
                 main_enclosure.set('url', new_url)
 
 # Write the fixed appcast
@@ -387,7 +387,7 @@ EOF
 
 echo "🚚 Moving only NEW delta files into version folder..."
 # Get the build number from the project
-BUILD_NUMBER=$(grep -m1 "CURRENT_PROJECT_VERSION" Meetingnotes.xcodeproj/project.pbxproj | sed 's/.*= \(.*\);/\1/')
+BUILD_NUMBER=$(grep -m1 "CURRENT_PROJECT_VERSION" Acorn.xcodeproj/project.pbxproj | sed 's/.*= \(.*\);/\1/')
 if compgen -G "$APPCAST_WORK/${APP_NAME}${BUILD_NUMBER}-"*.delta > /dev/null 2>&1; then
     echo "[DEBUG] Moving new delta files for build $BUILD_NUMBER..."
     mv "$APPCAST_WORK/${APP_NAME}${BUILD_NUMBER}-"*.delta "$VERSION_DIR/" 2>/dev/null || true

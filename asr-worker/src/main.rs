@@ -320,7 +320,7 @@ fn emit_boundary(source: AudioSource, reason: &str, text: &str) -> io::Result<()
     if let Ok(mut log_file) = OpenOptions::new()
         .create(true)
         .append(true)
-        .open("/tmp/meetingnotes-asr.log")
+        .open("/tmp/acorn-asr.log")
     {
         let _ = writeln!(
             log_file,
@@ -344,7 +344,7 @@ fn emit_transcript(source: AudioSource, text: &str, is_final: bool) -> io::Resul
     if let Ok(mut log_file) = OpenOptions::new()
         .create(true)
         .append(true)
-        .open("/tmp/meetingnotes-asr.log")
+        .open("/tmp/acorn-asr.log")
     {
         let _ = writeln!(
             log_file,

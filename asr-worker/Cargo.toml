@@ -1,5 +1,5 @@
 [package]
-name = "meetingnotes-asr-worker"
+name = "acorn-asr-worker"
 version = "0.1.0"
 edition = "2021"
 

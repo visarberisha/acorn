@@ -13,4 +13,4 @@ fi
 echo "🦀 Building local ASR worker..."
 cargo build --manifest-path "${WORKER_DIR}/Cargo.toml" --release
 
-echo "✅ Built worker at ${WORKER_DIR}/target/release/meetingnotes-asr-worker"
+echo "✅ Built worker at ${WORKER_DIR}/target/release/acorn-asr-worker"

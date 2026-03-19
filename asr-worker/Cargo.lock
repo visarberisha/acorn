@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "acorn-asr-worker"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "parakeet-rs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -489,16 +499,6 @@ checksum = "a06de3016e9fae57a36fd14dba131fccf49f74b40b7fbdb472f96e361ec71a08"
 dependencies = [
  "autocfg",
  "rawpointer",
-]
-
-[[package]]
-name = "meetingnotes-asr-worker"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "parakeet-rs",
- "serde",
- "serde_json",
 ]
 
 [[package]]

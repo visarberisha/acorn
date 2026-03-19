@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Acorn needs access to capture system audio for transcription.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Acorn needs access to your microphone for transcription.</string>
+	<key>SUFeedURL</key>
+	<string>https://raw.githubusercontent.com/visarberisha/acorn/main/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>BVXHOV8ZxPxKZ1swhFndymzew9nyd3si7849JA9cqsg=</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+</dict>
+</plist>

@@ -8,7 +8,7 @@ if [ -z "${SRCROOT:-}" ] || [ -z "${TARGET_BUILD_DIR:-}" ] || [ -z "${UNLOCALIZE
 fi
 
 WORKER_DIR="${SRCROOT}/asr-worker"
-WORKER_BIN="${WORKER_DIR}/target/release/meetingnotes-asr-worker"
+WORKER_BIN="${WORKER_DIR}/target/release/acorn-asr-worker"
 MODEL_DIR="${WORKER_DIR}/models/realtime_eou_120m-v1-onnx"
 DEST_DIR="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/LocalASR"
 MODEL_FILES=(
@@ -35,8 +35,8 @@ for model_file in "${MODEL_FILES[@]}"; do
 done
 
 mkdir -p "${DEST_DIR}"
-cp "${WORKER_BIN}" "${DEST_DIR}/meetingnotes-asr-worker"
-chmod +x "${DEST_DIR}/meetingnotes-asr-worker"
+cp "${WORKER_BIN}" "${DEST_DIR}/acorn-asr-worker"
+chmod +x "${DEST_DIR}/acorn-asr-worker"
 
 rm -rf "${DEST_DIR}/realtime_eou_120m-v1-onnx"
 mkdir -p "${DEST_DIR}/realtime_eou_120m-v1-onnx"
