@@ -98,19 +98,28 @@ struct TranscriptChunk: Codable, Identifiable, Hashable {
     }
 }
 
-struct CollapsedTranscriptChunk: Identifiable {
+struct CollapsedTranscriptChunk: Identifiable, Hashable {
     let id: UUID
     let startTimestamp: Date
     let endTimestamp: Date
     let source: AudioSource
     let combinedText: String
+    let sourceChunkIDs: [UUID]
     
-    init(id: UUID = UUID(), startTimestamp: Date, endTimestamp: Date, source: AudioSource, combinedText: String) {
+    init(
+        id: UUID = UUID(),
+        startTimestamp: Date,
+        endTimestamp: Date,
+        source: AudioSource,
+        combinedText: String,
+        sourceChunkIDs: [UUID] = []
+    ) {
         self.id = id
         self.startTimestamp = startTimestamp
         self.endTimestamp = endTimestamp
         self.source = source
         self.combinedText = combinedText
+        self.sourceChunkIDs = sourceChunkIDs
     }
 }
 
@@ -317,7 +326,20 @@ struct Meeting: Codable, Identifiable, Hashable {
     
     // Collapsed chunks for UI display
     var collapsedTranscriptChunks: [CollapsedTranscriptChunk] {
-        let filteredChunks = transcriptChunks.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        collapsedTranscriptChunks(from: transcriptChunks)
+    }
+
+    var collapsedFinalTranscriptChunks: [CollapsedTranscriptChunk] {
+        collapsedTranscriptChunks(from: transcriptChunks.filter(\.isFinal))
+    }
+
+    func buildCollapsedTranscriptChunks(includePartialTranscript: Bool = true) -> [CollapsedTranscriptChunk] {
+        let chunks = includePartialTranscript ? transcriptChunks : transcriptChunks.filter(\.isFinal)
+        return collapsedTranscriptChunks(from: chunks)
+    }
+
+    private func collapsedTranscriptChunks(from chunks: [TranscriptChunk]) -> [CollapsedTranscriptChunk] {
+        let filteredChunks = chunks.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !filteredChunks.isEmpty else { return [] }
 
         var collapsed: [CollapsedTranscriptChunk] = []
@@ -327,6 +349,7 @@ struct Meeting: Codable, Identifiable, Hashable {
         var currentEndTimestamp: Date?
         var currentID: UUID?
         var currentRecordingSegmentID: UUID?
+        var currentChunkIDs: [UUID] = []
         var previousChunk: TranscriptChunk?
 
         for chunk in filteredChunks {
@@ -342,7 +365,8 @@ struct Meeting: Codable, Identifiable, Hashable {
                             startTimestamp: startTimestamp,
                             endTimestamp: endTimestamp,
                             source: source,
-                            combinedText: currentTexts.joined(separator: " ")
+                            combinedText: currentTexts.joined(separator: " "),
+                            sourceChunkIDs: currentChunkIDs
                         )
                     )
                 }
@@ -353,9 +377,11 @@ struct Meeting: Codable, Identifiable, Hashable {
                 currentEndTimestamp = chunk.timestamp
                 currentID = chunk.id
                 currentRecordingSegmentID = chunk.recordingSegmentID
+                currentChunkIDs = [chunk.id]
             } else {
                 currentTexts.append(chunk.text)
                 currentEndTimestamp = chunk.timestamp
+                currentChunkIDs.append(chunk.id)
             }
 
             previousChunk = chunk
@@ -372,7 +398,8 @@ struct Meeting: Codable, Identifiable, Hashable {
                     startTimestamp: startTimestamp,
                     endTimestamp: endTimestamp,
                     source: source,
-                    combinedText: currentTexts.joined(separator: " ")
+                    combinedText: currentTexts.joined(separator: " "),
+                    sourceChunkIDs: currentChunkIDs
                 )
             )
         }

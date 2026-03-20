@@ -55,6 +55,32 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Local Meeting Chat")
+                        .font(.headline)
+                        .foregroundColor(.primary)
+
+                    Text("Runs fully offline using a local `llama-server` runtime and a GGUF chat model such as Qwen3-14B.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    TextField("Model path (.gguf)", text: $viewModel.settings.localLLMModelPath)
+                        .textFieldStyle(.roundedBorder)
+
+                    TextField("Optional custom llama-server path", text: $viewModel.settings.localLLMBinaryPath)
+                        .textFieldStyle(.roundedBorder)
+
+                    Picker("Quality Preset", selection: $viewModel.settings.localLLMQualityPreset) {
+                        ForEach(LocalLLMQualityPreset.allCases, id: \.self) { preset in
+                            Text(preset.rawValue).tag(preset)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Toggle("Include partial transcript while recording", isOn: $viewModel.settings.localLLMIncludePartialTranscript)
+                        .toggleStyle(.switch)
+                }
+                
                 // Note Templates Section: only the Manage Templates button
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Note Templates")

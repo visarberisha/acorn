@@ -20,6 +20,10 @@ class UserDefaultsManager {
         static let selectedTemplateId = "selectedTemplateId"
         static let coworkingWorkspacePath = "coworkingWorkspacePath"
         static let coworkingWorkspaceBookmark = "coworkingWorkspaceBookmark"
+        static let localLLMModelPath = "localLLMModelPath"
+        static let localLLMBinaryPath = "localLLMBinaryPath"
+        static let localLLMQualityPreset = "localLLMQualityPreset"
+        static let localLLMIncludePartialTranscript = "localLLMIncludePartialTranscript"
     }
     
     // MARK: - User Blurb
@@ -79,5 +83,36 @@ class UserDefaultsManager {
                 userDefaults.removeObject(forKey: Keys.coworkingWorkspaceBookmark)
             }
         }
+    }
+
+    // MARK: - Local LLM
+    var localLLMModelPath: String {
+        get { userDefaults.string(forKey: Keys.localLLMModelPath) ?? "" }
+        set { userDefaults.set(newValue, forKey: Keys.localLLMModelPath) }
+    }
+
+    var localLLMBinaryPath: String {
+        get { userDefaults.string(forKey: Keys.localLLMBinaryPath) ?? "" }
+        set { userDefaults.set(newValue, forKey: Keys.localLLMBinaryPath) }
+    }
+
+    var localLLMQualityPreset: String {
+        get { userDefaults.string(forKey: Keys.localLLMQualityPreset) ?? LocalLLMQualityPreset.balanced.rawValue }
+        set { userDefaults.set(newValue, forKey: Keys.localLLMQualityPreset) }
+    }
+
+    var localLLMQualityPresetEnum: LocalLLMQualityPreset {
+        get { LocalLLMQualityPreset(rawValue: localLLMQualityPreset) ?? .balanced }
+        set { localLLMQualityPreset = newValue.rawValue }
+    }
+
+    var localLLMIncludePartialTranscript: Bool {
+        get {
+            if userDefaults.object(forKey: Keys.localLLMIncludePartialTranscript) == nil {
+                return false
+            }
+            return userDefaults.bool(forKey: Keys.localLLMIncludePartialTranscript)
+        }
+        set { userDefaults.set(newValue, forKey: Keys.localLLMIncludePartialTranscript) }
     }
 }

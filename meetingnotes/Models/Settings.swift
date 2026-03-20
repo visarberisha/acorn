@@ -34,6 +34,28 @@ struct Settings: Codable {
         get { UserDefaultsManager.shared.hasAcceptedTerms }
         set { UserDefaultsManager.shared.hasAcceptedTerms = newValue }
     }
+
+    var localLLMModelPath: String {
+        get { UserDefaultsManager.shared.localLLMModelPath }
+        set { UserDefaultsManager.shared.localLLMModelPath = newValue }
+    }
+
+    var localLLMBinaryPath: String {
+        get { UserDefaultsManager.shared.localLLMBinaryPath }
+        set { UserDefaultsManager.shared.localLLMBinaryPath = newValue }
+    }
+
+    var localLLMQualityPreset: LocalLLMQualityPreset {
+        get {
+            LocalLLMQualityPreset(rawValue: UserDefaultsManager.shared.localLLMQualityPreset) ?? .balanced
+        }
+        set { UserDefaultsManager.shared.localLLMQualityPreset = newValue.rawValue }
+    }
+
+    var localLLMIncludePartialTranscript: Bool {
+        get { UserDefaultsManager.shared.localLLMIncludePartialTranscript }
+        set { UserDefaultsManager.shared.localLLMIncludePartialTranscript = newValue }
+    }
     
     // System prompt default loading
     static func defaultSystemPrompt() -> String {

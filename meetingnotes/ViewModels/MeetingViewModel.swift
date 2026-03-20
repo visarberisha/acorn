@@ -15,16 +15,28 @@ enum MeetingViewTab: String, CaseIterable {
     case enhancedNotes = "Enhanced Notes"
 }
 
+struct TranscriptDisplayRow: Identifiable, Equatable {
+    let chunk: CollapsedTranscriptChunk
+    let speakerName: String
+    let showSpeakerLabel: Bool
 
+    var id: UUID { chunk.id }
+}
 
 @MainActor
 class MeetingViewModel: ObservableObject {
-    @Published var meeting: Meeting
+    @Published var meeting: Meeting {
+        didSet {
+            guard shouldRebuildTranscriptRows(comparedTo: oldValue) else { return }
+            rebuildTranscriptRows()
+        }
+    }
     @Published var isGeneratingNotes = false
     @Published var errorMessage: String?
     @Published private var recordingStateChanged = false // Trigger SwiftUI updates
     @Published var isValidatingKey = false // Indicates API key validation in progress
     @Published var isStartingRecording = false // Indicates recording start in progress
+    @Published private(set) var transcriptRows: [TranscriptDisplayRow] = []
     
     // Computed property to determine if Generate button should animate
     var shouldAnimateGenerateButton: Bool {
@@ -51,6 +63,7 @@ class MeetingViewModel: ObservableObject {
     private let recordingSessionManager = RecordingSessionManager.shared
     private var cancellables = Set<AnyCancellable>()
     private var isNewMeeting = false
+    private var autosaveWorkItem: DispatchWorkItem?
     
     // Computed property to check if meeting is empty
     var isEmpty: Bool {
@@ -61,14 +74,8 @@ class MeetingViewModel: ObservableObject {
     }
     
     init(meeting: Meeting = Meeting()) {
-        // Load the latest version of the meeting from storage if it exists
-        if let savedMeeting = LocalStorageManager.shared.loadMeetings().first(where: { $0.id == meeting.id }) {
-            print("🔄 Loading latest version of meeting: \(meeting.id)")
-            self.meeting = savedMeeting
-        } else {
-            print("🆕 Using provided meeting: \(meeting.id)")
-            self.meeting = meeting
-        }
+        print("🆕 Using provided meeting: \(meeting.id)")
+        self.meeting = meeting
         
 
         
@@ -131,30 +138,22 @@ class MeetingViewModel: ObservableObject {
             self.meeting.transcriptChunks = recordingSessionManager.getTranscriptChunks(for: meeting.id)
         }
 
+        rebuildTranscriptRows()
+
         // Listen to real-time transcript updates for this meeting if it's being recorded
         recordingSessionManager.$activeRecordingTranscriptChunksUpdated
+            .throttle(for: .milliseconds(250), scheduler: RunLoop.main, latest: true)
             .dropFirst()
             .sink { [weak self] updatedChunks in
                 guard let self = self else { return }
                 // Only update if this meeting is the active recording
-                if recordingSessionManager.isRecordingMeeting(self.meeting.id) {
+                if recordingSessionManager.isRecordingMeeting(self.meeting.id),
+                   updatedChunks != self.meeting.transcriptChunks {
                     self.meeting.transcriptChunks = updatedChunks
+                    self.scheduleAutosave()
                 }
             }
             .store(in: &cancellables)
-        
-
-        
-        // Auto-save when meeting properties change
-        $meeting
-            .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
-            .sink { [weak self] meeting in
-                print("🔄 Auto-saving meeting: \(meeting.id) - title: '\(meeting.title)', notes: '\(meeting.userNotes.prefix(50))...'")
-                self?.saveMeeting()
-            }
-            .store(in: &cancellables)
-        
-
     }
 
     
@@ -247,10 +246,11 @@ class MeetingViewModel: ObservableObject {
     }
     
     func saveMeeting() {
+        autosaveWorkItem?.cancel()
+        autosaveWorkItem = nil
         if isDeleted { return }
         print("💾 Saving meeting: \(meeting.id)")
         if let savedMeeting = LocalStorageManager.shared.saveMeeting(meeting) {
-            meeting = savedMeeting
             print("💾 Save result: SUCCESS")
             NotificationCenter.default.post(name: .meetingSaved, object: savedMeeting)
         } else {
@@ -311,4 +311,34 @@ class MeetingViewModel: ObservableObject {
             saveMeeting()
         }
     }
-} 
+
+    private func rebuildTranscriptRows() {
+        let collapsedChunks = meeting.buildCollapsedTranscriptChunks(includePartialTranscript: true)
+        transcriptRows = collapsedChunks.enumerated().map { index, chunk in
+            TranscriptDisplayRow(
+                chunk: chunk,
+                speakerName: meeting.speakerName(for: chunk.source),
+                showSpeakerLabel: index == 0 || collapsedChunks[index - 1].source != chunk.source
+            )
+        }
+    }
+
+    private func shouldRebuildTranscriptRows(comparedTo oldMeeting: Meeting) -> Bool {
+        meeting.transcriptChunks != oldMeeting.transcriptChunks ||
+        meeting.micSpeakerName != oldMeeting.micSpeakerName ||
+        meeting.systemSpeakerName != oldMeeting.systemSpeakerName
+    }
+
+    func scheduleAutosave(delay: TimeInterval = 0.5) {
+        autosaveWorkItem?.cancel()
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self = self, !self.isDeleted else { return }
+            print("🔄 Auto-saving meeting: \(self.meeting.id) - title: '\(self.meeting.title)', notes: '\(self.meeting.userNotes.prefix(50))...'")
+            self.saveMeeting()
+        }
+
+        autosaveWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+    }
+}

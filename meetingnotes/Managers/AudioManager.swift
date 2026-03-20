@@ -518,8 +518,12 @@ class AudioManager: NSObject, ObservableObject {
         currentInterim[source, default: ""] += delta
 
         var startsNewTurn = false
+        var chunkID = UUID()
+        var chunkTimestamp = Date()
         if let lastIndex = transcriptChunks.lastIndex(where: { !$0.isFinal && $0.source == source }) {
             startsNewTurn = transcriptChunks[lastIndex].startsNewTurn
+            chunkID = transcriptChunks[lastIndex].id
+            chunkTimestamp = transcriptChunks[lastIndex].timestamp
             transcriptChunks.remove(at: lastIndex)
         }
 
@@ -529,7 +533,8 @@ class AudioManager: NSObject, ObservableObject {
         }
 
         let chunk = TranscriptChunk(
-            timestamp: Date(),
+            id: chunkID,
+            timestamp: chunkTimestamp,
             source: source,
             text: currentInterim[source] ?? "",
             isFinal: false,
@@ -541,11 +546,15 @@ class AudioManager: NSObject, ObservableObject {
 
     private func applyFinalTranscript(_ transcript: String, source: AudioSource) {
         var startsNewTurn = false
+        var chunkID = UUID()
+        var chunkTimestamp = Date()
         transcriptChunks.removeAll { chunk in
             guard !chunk.isFinal && chunk.source == source else {
                 return false
             }
             startsNewTurn = startsNewTurn || chunk.startsNewTurn
+            chunkID = chunk.id
+            chunkTimestamp = chunk.timestamp
             return true
         }
 
@@ -555,7 +564,8 @@ class AudioManager: NSObject, ObservableObject {
         }
 
         let chunk = TranscriptChunk(
-            timestamp: Date(),
+            id: chunkID,
+            timestamp: chunkTimestamp,
             source: source,
             text: transcript,
             isFinal: true,

@@ -222,7 +222,7 @@ struct MeetingRowView: View {
 // MARK: - Meeting Detail Content View
 // This is a refactored version of MeetingDetailView that works within the sidebar layout
 
-struct CollapsedTranscriptChunkView: View {
+struct CollapsedTranscriptChunkView: View, Equatable {
     let chunk: CollapsedTranscriptChunk
     let speakerName: String
     let showSpeakerLabel: Bool
@@ -234,6 +234,14 @@ struct CollapsedTranscriptChunkView: View {
 
     private var isMic: Bool {
         chunk.source == .mic
+    }
+
+    static func == (lhs: CollapsedTranscriptChunkView, rhs: CollapsedTranscriptChunkView) -> Bool {
+        lhs.chunk == rhs.chunk &&
+        lhs.speakerName == rhs.speakerName &&
+        lhs.showSpeakerLabel == rhs.showSpeakerLabel &&
+        lhs.isEditingSpeaker == rhs.isEditingSpeaker &&
+        lhs.speakerDraft.wrappedValue == rhs.speakerDraft.wrappedValue
     }
     
     var body: some View {
@@ -311,6 +319,7 @@ struct CollapsedTranscriptChunkView: View {
 
 struct MeetingDetailContentView: View {
     @StateObject private var viewModel: MeetingViewModel
+    @StateObject private var chatViewModel: MeetingChatViewModel
     @StateObject private var recordingSessionManager = RecordingSessionManager.shared
     @State private var showDeleteAlert = false
     @State private var isEditing = false
@@ -319,11 +328,14 @@ struct MeetingDetailContentView: View {
     @State private var editingSpeakerChunkID: UUID?
     @State private var editingSpeakerSource: AudioSource?
     @State private var speakerDraft = ""
+    @State private var shouldAutoFollowTranscript = true
     @FocusState private var titleFieldFocused: Bool
     let onDelete: () -> Void
     
     init(meeting: Meeting, onDelete: @escaping () -> Void) {
-        self._viewModel = StateObject(wrappedValue: MeetingViewModel(meeting: meeting))
+        let meetingViewModel = MeetingViewModel(meeting: meeting)
+        self._viewModel = StateObject(wrappedValue: meetingViewModel)
+        self._chatViewModel = StateObject(wrappedValue: MeetingChatViewModel(meetingProvider: { meetingViewModel.meeting }))
         self._titleDraft = State(initialValue: meeting.title)
         self.onDelete = onDelete
     }
@@ -347,6 +359,7 @@ struct MeetingDetailContentView: View {
                         .focused($titleFieldFocused)
                         .onChange(of: titleDraft) { _, newValue in
                             viewModel.meeting.title = newValue
+                            viewModel.scheduleAutosave()
                         }
                         .onSubmit {
                             persistTitleDraft()
@@ -381,6 +394,9 @@ struct MeetingDetailContentView: View {
                     }
                     .pickerStyle(.segmented)
                     .frame(maxWidth: 220)
+                    .onChange(of: viewModel.meeting.recordingKind) { _, _ in
+                        viewModel.scheduleAutosave()
+                    }
                 }
                 
                 // Controls Section
@@ -474,6 +490,22 @@ struct MeetingDetailContentView: View {
                         .foregroundColor(.secondary)
                     
                     Spacer()
+
+                    if viewModel.selectedTab == .transcript {
+                        Button(action: {
+                            chatViewModel.isPresented.toggle()
+                        }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: chatViewModel.isPresented ? "bubble.right.fill" : "bubble.right")
+                                Text(chatViewModel.isPresented ? "Hide Chat" : "Ask")
+                            }
+                            .frame(minWidth: 88, minHeight: 24)
+                            .font(.caption)
+                            .background(Color.orange.opacity(0.12))
+                            .cornerRadius(6)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     
                     // Edit/Preview button (for My Notes and Enhanced Notes)
                     if viewModel.selectedTab == .myNotes || viewModel.selectedTab == .enhancedNotes {
@@ -567,7 +599,13 @@ struct MeetingDetailContentView: View {
     private var myNotesView: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isEditing {
-                TextEditor(text: $viewModel.meeting.userNotes)
+                TextEditor(text: Binding(
+                    get: { viewModel.meeting.userNotes },
+                    set: {
+                        viewModel.meeting.userNotes = $0
+                        viewModel.scheduleAutosave()
+                    }
+                ))
                     .font(.body)
                     .padding(8)
                     .scrollContentBackground(.hidden)
@@ -589,38 +627,93 @@ struct MeetingDetailContentView: View {
     }
     
     private var transcriptView: some View {
-        ScrollView {
-            if viewModel.meeting.collapsedTranscriptChunks.isEmpty {
-                Text("Transcript will appear here...")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                    .foregroundColor(.secondary)
-            } else {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(viewModel.meeting.collapsedTranscriptChunks.enumerated()), id: \.element.id) { index, chunk in
-                        CollapsedTranscriptChunkView(
-                            chunk: chunk,
-                            speakerName: viewModel.meeting.speakerName(for: chunk.source),
-                            showSpeakerLabel: shouldShowSpeakerLabel(for: chunk, at: index),
-                            isEditingSpeaker: editingSpeakerChunkID == chunk.id,
-                            speakerDraft: Binding(
-                                get: { speakerDraft },
-                                set: { speakerDraft = $0 }
-                            ),
-                            onEditSpeaker: {
-                                beginEditingSpeaker(for: chunk)
-                            },
-                            onSaveSpeaker: saveEditedSpeaker,
-                            onCancelEditingSpeaker: cancelSpeakerEditing
-                        )
+        ScrollViewReader { proxy in
+            ZStack(alignment: .topTrailing) {
+                ScrollView {
+                    if viewModel.transcriptRows.isEmpty {
+                        Text("Transcript will appear here...")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                            .foregroundColor(.secondary)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(viewModel.transcriptRows) { row in
+                                CollapsedTranscriptChunkView(
+                                    chunk: row.chunk,
+                                    speakerName: row.speakerName,
+                                    showSpeakerLabel: row.showSpeakerLabel,
+                                    isEditingSpeaker: editingSpeakerChunkID == row.chunk.id,
+                                    speakerDraft: Binding(
+                                        get: { speakerDraft },
+                                        set: { speakerDraft = $0 }
+                                    ),
+                                    onEditSpeaker: {
+                                        beginEditingSpeaker(for: row.chunk)
+                                    },
+                                    onSaveSpeaker: saveEditedSpeaker,
+                                    onCancelEditingSpeaker: cancelSpeakerEditing
+                                )
+                                .equatable()
+                                .id(row.id)
+                            }
+                        }
+                        .padding()
+                        .padding(.trailing, chatViewModel.isPresented ? 372 : 0)
                     }
                 }
-                .padding()
+                .frame(maxHeight: .infinity)
+                .background(Color.gray.opacity(0.05))
+                .cornerRadius(8)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { _ in
+                            shouldAutoFollowTranscript = false
+                        }
+                )
+                .onAppear {
+                    shouldAutoFollowTranscript = true
+                    scrollToLatestTranscriptRow(with: proxy, animated: false)
+                }
+                .onChange(of: viewModel.transcriptRows.count) { _, _ in
+                    guard shouldAutoFollowTranscript else { return }
+                    scrollToLatestTranscriptRow(with: proxy, animated: true)
+                }
+
+                if chatViewModel.isPresented {
+                    MeetingChatOverlayView(viewModel: chatViewModel) { citation in
+                        guard let transcriptTurnID = citation.transcriptTurnID else {
+                            return
+                        }
+
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo(transcriptTurnID, anchor: .center)
+                        }
+                    }
+                    .padding(16)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+
+                if !shouldAutoFollowTranscript, let lastRow = viewModel.transcriptRows.last {
+                    Button {
+                        shouldAutoFollowTranscript = true
+                        scrollToLatestTranscriptRow(with: proxy, animated: true)
+                    } label: {
+                        Label("Latest", systemImage: "arrow.down.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(Color.black.opacity(0.78))
+                            .foregroundColor(.white)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, chatViewModel.isPresented ? 388 : 16)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .id(lastRow.id)
+                }
             }
         }
-        .frame(maxHeight: .infinity)
-        .background(Color.gray.opacity(0.05))
-        .cornerRadius(8)
     }
     
     private var enhancedNotesView: some View {
@@ -628,7 +721,10 @@ struct MeetingDetailContentView: View {
             if isEditing {
                 TextEditor(text: Binding(
                     get: { viewModel.meeting.generatedNotes },
-                    set: { viewModel.meeting.generatedNotes = $0 }
+                    set: {
+                        viewModel.meeting.generatedNotes = $0
+                        viewModel.scheduleAutosave()
+                    }
                 ))
                     .font(.body)
                     .padding(8)
@@ -678,12 +774,6 @@ struct MeetingDetailContentView: View {
         speakerDraft = ""
     }
 
-    private func shouldShowSpeakerLabel(for chunk: CollapsedTranscriptChunk, at index: Int) -> Bool {
-        guard index > 0 else { return true }
-        let previousChunk = viewModel.meeting.collapsedTranscriptChunks[index - 1]
-        return previousChunk.source != chunk.source
-    }
-
     private func persistTitleDraft() {
         let trimmedDraft = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentTitle = viewModel.meeting.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -692,11 +782,25 @@ struct MeetingDetailContentView: View {
         viewModel.meeting.title = titleDraft
         viewModel.saveMeeting()
     }
+
+    private func scrollToLatestTranscriptRow(with proxy: ScrollViewProxy, animated: Bool) {
+        guard let lastRow = viewModel.transcriptRows.last else { return }
+        let action = {
+            proxy.scrollTo(lastRow.id, anchor: .bottom)
+        }
+
+        if animated {
+            withAnimation(.easeOut(duration: 0.2)) {
+                action()
+            }
+        } else {
+            action()
+        }
+    }
 }
 
 // MARK: - Shimmer Overlay
 struct ShimmerOverlay: View {
-    @State private var animate: Bool = false
     let color: Color
     
     init(color: Color = .green) {
@@ -704,26 +808,14 @@ struct ShimmerOverlay: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let width = geo.size.width
-            let height = geo.size.height
-            RoundedRectangle(cornerRadius: 8)
-                .fill(
-                    LinearGradient(
-                        gradient: Gradient(colors: [Color.clear, color.opacity(0.1), Color.clear]),
-                        startPoint: UnitPoint(x: animate ? 2.5 : -1, y: 0.5),
-                        endPoint: UnitPoint(x: animate ? 3.5 : 0, y: 0.5)
-                    )
+        RoundedRectangle(cornerRadius: 8)
+            .fill(
+                LinearGradient(
+                    gradient: Gradient(colors: [Color.clear, color.opacity(0.08), Color.clear]),
+                    startPoint: .leading,
+                    endPoint: .trailing
                 )
-                .frame(width: width, height: height)
-                .onAppear {
-                    animate = true
-                }
-                .animation(
-                    Animation.linear(duration: 1.5).repeatForever(autoreverses: false),
-                    value: animate
-                )
-        }
+            )
         .allowsHitTesting(false)
     }
 }
