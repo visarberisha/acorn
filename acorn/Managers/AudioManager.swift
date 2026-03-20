@@ -7,10 +7,64 @@ import Foundation
 import OSLog
 import SwiftUI
 
+private struct AudioFrameAccumulator {
+    private static let frameDurationNs: UInt64 = 10_000_000
+
+    let sampleRate: Int
+    let channels: Int
+    let frameCount: Int
+
+    private(set) var nextSequence: UInt64 = 0
+    private var pendingPCM16 = Data()
+    private var pendingHostTimeNs: UInt64?
+
+    init(sampleRate: Int, channels: Int, frameCount: Int) {
+        self.sampleRate = sampleRate
+        self.channels = channels
+        self.frameCount = frameCount
+    }
+
+    var frameByteCount: Int {
+        frameCount * channels * MemoryLayout<Int16>.size
+    }
+
+    mutating func reset() {
+        nextSequence = 0
+        pendingPCM16.removeAll(keepingCapacity: true)
+        pendingHostTimeNs = nil
+    }
+
+    mutating func append(_ pcm16: Data, hostTimeNs: UInt64) -> [(data: Data, sequence: UInt64, hostTimeNs: UInt64)] {
+        guard !pcm16.isEmpty else { return [] }
+
+        if pendingPCM16.isEmpty {
+            pendingHostTimeNs = hostTimeNs
+        }
+
+        pendingPCM16.append(pcm16)
+
+        var frames: [(data: Data, sequence: UInt64, hostTimeNs: UInt64)] = []
+        while pendingPCM16.count >= frameByteCount {
+            let frame = pendingPCM16.prefix(frameByteCount)
+            let frameHostTimeNs = pendingHostTimeNs ?? hostTimeNs
+            frames.append((Data(frame), nextSequence, frameHostTimeNs))
+            nextSequence += 1
+            pendingPCM16.removeFirst(frameByteCount)
+            pendingHostTimeNs = pendingPCM16.isEmpty ? nil : frameHostTimeNs + Self.frameDurationNs
+        }
+
+        return frames
+    }
+}
+
 /// Manages audio capture from microphone and system audio and handles local streaming transcription.
 @MainActor
 class AudioManager: NSObject, ObservableObject {
     static let shared = AudioManager()
+
+    private static let aecSampleRate = 48_000
+    private static let aecChannels = 1
+    private static let aecFrameCount = 480
 
     @Published var transcriptChunks: [TranscriptChunk] = []
     @Published var isRecording = false
@@ -36,6 +90,18 @@ class AudioManager: NSObject, ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var debugAudioPacketCount: [AudioSource: Int] = [.mic: 0, .system: 0]
     private var debugLastAudioLogAt: [AudioSource: Date] = [:]
+    private var frameAccumulators: [AudioSource: AudioFrameAccumulator] = [
+        .mic: AudioFrameAccumulator(
+            sampleRate: AudioManager.aecSampleRate,
+            channels: AudioManager.aecChannels,
+            frameCount: AudioManager.aecFrameCount
+        ),
+        .system: AudioFrameAccumulator(
+            sampleRate: AudioManager.aecSampleRate,
+            channels: AudioManager.aecChannels,
+            frameCount: AudioManager.aecFrameCount
+        )
+    ]
 
     private override init() {
         super.init()
@@ -80,6 +146,7 @@ class AudioManager: NSObject, ObservableObject {
         errorMessage = nil
         stopRecordingInternal()
         resetInterimState(preservingExistingTranscript: true)
+        resetAudioFrameAccumulators()
         pendingTurnBreak = true
         currentRecordingSegmentID = UUID()
 
@@ -111,6 +178,7 @@ class AudioManager: NSObject, ObservableObject {
         }
 
         cleanupAudioEngine()
+        resetAudioFrameAccumulators()
         localASRClient.stopSession()
         print("Internal cleanup completed")
     }
@@ -136,8 +204,8 @@ class AudioManager: NSObject, ObservableObject {
 
             guard let targetFormat = AVAudioFormat(
                 commonFormat: .pcmFormatInt16,
-                sampleRate: 16000,
-                channels: 1,
+                sampleRate: Double(Self.aecSampleRate),
+                channels: AVAudioChannelCount(Self.aecChannels),
                 interleaved: false
             ) else {
                 print("❌ Failed to create target audio format for mic tap")
@@ -151,7 +219,7 @@ class AudioManager: NSObject, ObservableObject {
                 return
             }
 
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, time in
                 guard let self else { return }
 
                 guard buffer.frameLength > 0, buffer.floatChannelData != nil else {
@@ -171,7 +239,13 @@ class AudioManager: NSObject, ObservableObject {
                     }
                 }
 
-                self.processAudioBuffer(buffer, converter: converter, targetFormat: targetFormat, source: .mic)
+                self.processAudioBuffer(
+                    buffer,
+                    converter: converter,
+                    targetFormat: targetFormat,
+                    source: .mic,
+                    hostTimeNs: self.resolveHostTimeNs(from: time)
+                )
             }
 
             audioEngine.prepare()
@@ -286,6 +360,7 @@ class AudioManager: NSObject, ObservableObject {
 
         isRestartingSystemTap = true
         defer { isRestartingSystemTap = false }
+        localASRClient.resetProcessing(reason: "system_tap_restart")
 
         if isTapActive {
             processTap?.invalidate()
@@ -338,7 +413,7 @@ class AudioManager: NSObject, ObservableObject {
             )
         }
 
-        try tap.run(on: tapQueue) { [weak self] _, inInputData, _, _, _ in
+        try tap.run(on: tapQueue) { [weak self] _, inInputData, inInputTime, _, _ in
             guard let self,
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: inInputData, deallocator: nil) else {
                 return
@@ -346,8 +421,8 @@ class AudioManager: NSObject, ObservableObject {
 
             let targetFormat = AVAudioFormat(
                 commonFormat: .pcmFormatInt16,
-                sampleRate: 16000,
-                channels: 1,
+                sampleRate: Double(Self.aecSampleRate),
+                channels: AVAudioChannelCount(Self.aecChannels),
                 interleaved: false
             )!
 
@@ -366,7 +441,13 @@ class AudioManager: NSObject, ObservableObject {
                 }
             }
 
-            self.processAudioBuffer(buffer, converter: converter, targetFormat: targetFormat, source: .system)
+                self.processAudioBuffer(
+                    buffer,
+                    converter: converter,
+                    targetFormat: targetFormat,
+                    source: .system,
+                    hostTimeNs: self.resolveHostTimeNs(from: inInputTime.pointee.mHostTime)
+                )
         } invalidationHandler: { [weak self] _ in
             guard let self else { return }
             print("Audio tap was invalidated.")
@@ -402,6 +483,7 @@ class AudioManager: NSObject, ObservableObject {
 
         cleanupAudioEngine()
         micRetryCount = 0
+        resetAudioFrameAccumulators()
         localASRClient.stopSession()
         resetInterimState(preservingExistingTranscript: true)
         pendingTurnBreak = false
@@ -440,7 +522,8 @@ class AudioManager: NSObject, ObservableObject {
         _ buffer: AVAudioPCMBuffer,
         converter: AVAudioConverter,
         targetFormat: AVAudioFormat,
-        source: AudioSource
+        source: AudioSource,
+        hostTimeNs: UInt64
     ) {
         let processBuffer = buffer
 
@@ -468,7 +551,40 @@ class AudioManager: NSObject, ObservableObject {
         let frameCount = Int(outputBuffer.frameLength)
         let data = Data(bytes: channelData, count: frameCount * 2)
         debugLogAudioPacket(source: source, frameCount: frameCount, channelData: channelData)
-        localASRClient.pushAudio(data, source: source)
+
+        guard var accumulator = frameAccumulators[source] else {
+            return
+        }
+
+        let frames = accumulator.append(data, hostTimeNs: hostTimeNs)
+        frameAccumulators[source] = accumulator
+
+        for frame in frames {
+            localASRClient.pushFrame(
+                frame.data,
+                source: source,
+                sampleRate: Self.aecSampleRate,
+                channels: Self.aecChannels,
+                frameCount: Self.aecFrameCount,
+                sequence: frame.sequence,
+                hostTimeNs: frame.hostTimeNs
+            )
+        }
+    }
+
+    private func resetAudioFrameAccumulators() {
+        for source in AudioSource.allCases {
+            frameAccumulators[source]?.reset()
+        }
+    }
+
+    private func resolveHostTimeNs(from hostTime: UInt64) -> UInt64 {
+        guard hostTime != 0 else { return DispatchTime.now().uptimeNanoseconds }
+        return UInt64(AVAudioTime.seconds(forHostTime: hostTime) * 1_000_000_000)
+    }
+
+    private func resolveHostTimeNs(from audioTime: AVAudioTime) -> UInt64 {
+        resolveHostTimeNs(from: audioTime.hostTime)
     }
 
     private func handleLocalASREvent(_ event: LocalASREvent) {

@@ -1,42 +1,24 @@
-use base64::Engine;
+mod aec_processor;
+mod audio_frame;
+mod resampler;
+
+use aec_processor::AecProcessor;
+use audio_frame::{AudioFrame, AudioSource, PushFrameCommand};
 use parakeet_rs::ParakeetEOU;
+use resampler::Downsampler48kTo16k;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
+use std::time::Duration;
 
 const CHUNK_SIZE: usize = 2560;
+const AEC_FRAME_SAMPLE_RATE: u32 = 48_000;
+const AEC_FRAME_CHANNELS: u16 = 1;
+const AEC_FRAME_COUNT: usize = 480;
 const SILENCE_THRESHOLD: f32 = 0.003;
 const SILENT_CHUNKS_FOR_FINAL: u32 = 10;
 const EOU_MARKER: &str = " [EOU]";
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum AudioSource {
-    Mic,
-    System,
-}
-
-impl AudioSource {
-    fn as_protocol_value(self) -> &'static str {
-        match self {
-            Self::Mic => "MIC",
-            Self::System => "SYS",
-        }
-    }
-}
-
-impl TryFrom<&str> for AudioSource {
-    type Error = String;
-
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "MIC" => Ok(Self::Mic),
-            "SYS" => Ok(Self::System),
-            other => Err(format!("Unsupported audio source: {other}")),
-        }
-    }
-}
 
 #[derive(Deserialize)]
 #[serde(tag = "type")]
@@ -46,11 +28,13 @@ enum Command {
         #[serde(rename = "model_path")]
         model_path: String,
     },
-    #[serde(rename = "push_audio")]
-    PushAudio {
-        source: String,
-        pcm16: String,
+    #[serde(rename = "push_frame")]
+    PushFrame {
+        #[serde(flatten)]
+        frame: PushFrameCommand,
     },
+    #[serde(rename = "reset_processing")]
+    ResetProcessing { reason: String },
     #[serde(rename = "stop_session")]
     StopSession,
 }
@@ -92,9 +76,87 @@ impl SourceState {
     }
 }
 
+struct Session {
+    aec: AecProcessor,
+    mic_state: SourceState,
+    system_state: SourceState,
+    mic_downsampler: Downsampler48kTo16k,
+    system_downsampler: Downsampler48kTo16k,
+    last_stats_log_at_ns: Option<u64>,
+}
+
+impl Session {
+    fn new(model_path: PathBuf) -> Result<Self, String> {
+        Ok(Self {
+            aec: AecProcessor::new(AEC_FRAME_SAMPLE_RATE, AEC_FRAME_CHANNELS)?,
+            mic_state: SourceState::new(&model_path)?,
+            system_state: SourceState::new(&model_path)?,
+            mic_downsampler: Downsampler48kTo16k::new(),
+            system_downsampler: Downsampler48kTo16k::new(),
+            last_stats_log_at_ns: None,
+        })
+    }
+
+    fn reset_processing(&mut self, reason: &str) -> Result<(), String> {
+        eprintln!("AEC reset reason={reason}");
+        self.aec.reset()?;
+        self.mic_downsampler.reset();
+        self.system_downsampler.reset();
+        self.last_stats_log_at_ns = None;
+        Ok(())
+    }
+
+    fn handle_frame(&mut self, frame: AudioFrame) -> Result<(), String> {
+        validate_frame_shape(&frame)?;
+
+        match frame.source {
+            AudioSource::System => {
+                self.aec
+                    .process_render_frame(&frame.samples, frame.sequence, frame.host_time_ns)?;
+                let downsampled = self.system_downsampler.push_frame(&frame.samples);
+                append_asr_samples(&mut self.system_state, AudioSource::System, &downsampled)
+            }
+            AudioSource::Mic => {
+                let processed = self
+                    .aec
+                    .process_capture_frame(&frame.samples, frame.host_time_ns)?;
+                let downsampled = self.mic_downsampler.push_frame(&processed);
+                append_asr_samples(&mut self.mic_state, AudioSource::Mic, &downsampled)?;
+                self.maybe_log_aec_stats(frame.host_time_ns);
+                Ok(())
+            }
+        }
+    }
+
+    fn flush(mut self) -> Result<(), String> {
+        flush_source(&mut self.mic_state, AudioSource::Mic)?;
+        flush_source(&mut self.system_state, AudioSource::System)?;
+        Ok(())
+    }
+
+    fn maybe_log_aec_stats(&mut self, host_time_ns: u64) {
+        let log_interval_ns = Duration::from_secs(1).as_nanos() as u64;
+        let should_log = self
+            .last_stats_log_at_ns
+            .map(|last| host_time_ns.saturating_sub(last) >= log_interval_ns)
+            .unwrap_or(true);
+
+        guard_should_log(should_log, || {
+            self.last_stats_log_at_ns = Some(host_time_ns);
+            eprintln!("AEC stats {}", self.aec.stats_summary());
+        });
+    }
+}
+
+fn guard_should_log<F: FnOnce()>(should_log: bool, action: F) {
+    if should_log {
+        action();
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stdin = io::stdin();
-    let mut session: Option<HashMap<AudioSource, SourceState>> = None;
+    let mut session: Option<Session> = None;
 
     for line in stdin.lock().lines() {
         let line = line?;
@@ -111,60 +173,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
 
         match command {
-            Command::StartSession { model_path } => {
-                let model_path = PathBuf::from(model_path);
-                let mut sources = HashMap::new();
-
-                let mic_state = match SourceState::new(&model_path) {
-                    Ok(state) => state,
-                    Err(err) => {
-                        emit_error(&err)?;
-                        continue;
-                    }
-                };
-
-                let system_state = match SourceState::new(&model_path) {
-                    Ok(state) => state,
-                    Err(err) => {
-                        emit_error(&err)?;
-                        continue;
-                    }
-                };
-
-                sources.insert(AudioSource::Mic, mic_state);
-                sources.insert(AudioSource::System, system_state);
-                session = Some(sources);
-                emit_ready("parakeet-eou-local")?;
-            }
-            Command::PushAudio { source, pcm16 } => {
-                let Some(sources) = session.as_mut() else {
+            Command::StartSession { model_path } => match Session::new(PathBuf::from(model_path)) {
+                Ok(new_session) => {
+                    session = Some(new_session);
+                    emit_ready("parakeet-eou-local+sonora-aec3")?;
+                }
+                Err(err) => emit_error(&err)?,
+            },
+            Command::PushFrame { frame } => {
+                let Some(session) = session.as_mut() else {
                     emit_error("Received audio before start_session.")?;
                     continue;
                 };
 
-                let source = match AudioSource::try_from(source.as_str()) {
-                    Ok(source) => source,
-                    Err(err) => {
+                match AudioFrame::from_command(frame).and_then(|frame| session.handle_frame(frame)) {
+                    Ok(()) => {}
+                    Err(err) => emit_error(&err)?,
+                }
+            }
+            Command::ResetProcessing { reason } => {
+                if let Some(session) = session.as_mut() {
+                    if let Err(err) = session.reset_processing(&reason) {
                         emit_error(&err)?;
-                        continue;
                     }
-                };
-
-                let Some(state) = sources.get_mut(&source) else {
-                    emit_error("Audio source state was not initialized.")?;
-                    continue;
-                };
-
-                if let Err(err) = process_audio_chunk(state, source, &pcm16) {
-                    emit_error(&err)?;
                 }
             }
             Command::StopSession => {
-                if let Some(mut sources) = session.take() {
-                    for (source, state) in &mut sources {
-                        if let Err(err) = flush_source(state, *source) {
-                            emit_error(&err)?;
-                        }
+                if let Some(session) = session.take() {
+                    if let Err(err) = session.flush() {
+                        emit_error(&err)?;
                     }
                 }
                 break;
@@ -175,23 +212,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn process_audio_chunk(
-    state: &mut SourceState,
-    source: AudioSource,
-    pcm16_base64: &str,
-) -> Result<(), String> {
-    let pcm16 = base64::engine::general_purpose::STANDARD
-        .decode(pcm16_base64)
-        .map_err(|err| format!("Failed to decode audio payload: {err}"))?;
-
-    if pcm16.len() % 2 != 0 {
-        return Err("PCM16 payload length was not aligned to 16-bit samples.".into());
+fn validate_frame_shape(frame: &AudioFrame) -> Result<(), String> {
+    if frame.sample_rate != AEC_FRAME_SAMPLE_RATE {
+        return Err(format!(
+            "Unsupported frame sample rate {}. Expected {}.",
+            frame.sample_rate, AEC_FRAME_SAMPLE_RATE
+        ));
     }
 
-    let samples = pcm16
-        .chunks_exact(2)
-        .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]) as f32 / 32768.0);
-    state.audio_buffer.extend(samples);
+    if frame.channels != AEC_FRAME_CHANNELS {
+        return Err(format!(
+            "Unsupported frame channel count {}. Expected {}.",
+            frame.channels, AEC_FRAME_CHANNELS
+        ));
+    }
+
+    if frame.frame_count != AEC_FRAME_COUNT {
+        return Err(format!(
+            "Unsupported frame size {}. Expected {}.",
+            frame.frame_count, AEC_FRAME_COUNT
+        ));
+    }
+
+    Ok(())
+}
+
+fn append_asr_samples(
+    state: &mut SourceState,
+    source: AudioSource,
+    samples: &[f32],
+) -> Result<(), String> {
+    state.audio_buffer.extend_from_slice(samples);
 
     while state.audio_buffer.len() >= CHUNK_SIZE {
         let chunk: Vec<f32> = state.audio_buffer.drain(..CHUNK_SIZE).collect();

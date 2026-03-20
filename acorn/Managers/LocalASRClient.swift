@@ -20,13 +20,34 @@ private struct StartSessionCommand: Encodable {
 }
 
 private struct PushAudioCommand: Encodable {
-    let type = "push_audio"
+    let type = "push_frame"
     let source: String
     let pcm16: String
+    let sampleRate: Int
+    let channels: Int
+    let frameCount: Int
+    let sequence: UInt64
+    let hostTimeNs: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case source
+        case pcm16
+        case sampleRate = "sample_rate"
+        case channels
+        case frameCount = "frame_count"
+        case sequence
+        case hostTimeNs = "host_time_ns"
+    }
 }
 
 private struct StopSessionCommand: Encodable {
     let type = "stop_session"
+}
+
+private struct ResetProcessingCommand: Encodable {
+    let type = "reset_processing"
+    let reason: String
 }
 
 enum LocalASRRuntimeError: LocalizedError {
@@ -161,12 +182,44 @@ final class LocalASRClient {
         }
     }
 
-    func pushAudio(_ data: Data, source: AudioSource) {
+    func pushFrame(
+        _ data: Data,
+        source: AudioSource,
+        sampleRate: Int,
+        channels: Int,
+        frameCount: Int,
+        sequence: UInt64,
+        hostTimeNs: UInt64
+    ) {
         workQueue.async { [weak self] in
             guard let self else { return }
 
             do {
-                try self.send(PushAudioCommand(source: source.rawValue, pcm16: data.base64EncodedString()))
+                try self.send(
+                    PushAudioCommand(
+                        source: source.rawValue,
+                        pcm16: data.base64EncodedString(),
+                        sampleRate: sampleRate,
+                        channels: channels,
+                        frameCount: frameCount,
+                        sequence: sequence,
+                        hostTimeNs: hostTimeNs
+                    )
+                )
+            } catch {
+                DispatchQueue.main.async {
+                    self.onError?(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func resetProcessing(reason: String) {
+        workQueue.async { [weak self] in
+            guard let self, self.process?.isRunning == true else { return }
+
+            do {
+                try self.send(ResetProcessingCommand(reason: reason))
             } catch {
                 DispatchQueue.main.async {
                     self.onError?(error.localizedDescription)
